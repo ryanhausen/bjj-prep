@@ -53,14 +53,37 @@ const camera = new THREE.PerspectiveCamera(
 );
 camera.position.set(0, 2.2, 4.4);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-container.appendChild(renderer.domElement);
+function createRenderer(): THREE.WebGLRenderer | null {
+  for (const antialias of [true, false]) {
+    try {
+      const instance = new THREE.WebGLRenderer({ antialias });
+      instance.setSize(window.innerWidth, window.innerHeight);
+      instance.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      instance.shadowMap.enabled = true;
+      instance.shadowMap.type = THREE.PCFSoftShadowMap;
+      return instance;
+    } catch {
+      // Try next fallback configuration
+    }
+  }
+  return null;
+}
 
-const controls = new OrbitControls(camera, renderer.domElement);
+const renderer = createRenderer();
+if (renderer) {
+  container.appendChild(renderer.domElement);
+} else {
+  const fallback = document.createElement('div');
+  fallback.className = 'webgl-fallback';
+  fallback.innerHTML =
+    '<strong>3D View Unavailable</strong><p>WebGL is disabled or unavailable in this browser. Enable hardware acceleration / WebGL to view the 3D scene.</p>';
+  container.appendChild(fallback);
+}
+
+const controls = new OrbitControls(
+  camera,
+  renderer ? renderer.domElement : container,
+);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
 controls.target.set(0, 0.9, 0);
@@ -112,19 +135,21 @@ let activePose: ScenePoseData = activeTechnique.defaultPose;
 let techniqueStartTime = performance.now();
 let lastFrameTime = techniqueStartTime;
 
-const editor = new SceneEditor({
-  scene,
-  renderer,
-  context: techniqueContext,
-  getActiveTechnique: () => activeTechnique,
-  onPoseChanged: (pose) => {
-    activePose = pose;
-  },
-  onResetPose: () => {
-    activePose = activeTechnique.defaultPose;
-    activeTechnique.setup(techniqueContext);
-  },
-});
+const editor = renderer
+  ? new SceneEditor({
+      scene,
+      renderer,
+      context: techniqueContext,
+      getActiveTechnique: () => activeTechnique,
+      onPoseChanged: (pose) => {
+        activePose = pose;
+      },
+      onResetPose: () => {
+        activePose = activeTechnique.defaultPose;
+        activeTechnique.setup(techniqueContext);
+      },
+    })
+  : null;
 
 function selectTechnique(technique: TechniqueDefinition, showScene: boolean): void {
   activeTechnique = technique;
@@ -152,10 +177,12 @@ function selectTechnique(technique: TechniqueDefinition, showScene: boolean): vo
   if (showScene) {
     startScreen!.classList.add('hidden');
     sceneBar!.classList.remove('hidden');
-    hud!.classList.remove('hidden');
+    if (renderer) {
+      hud!.classList.remove('hidden');
+    }
   }
 
-  editor.onTechniqueChanged();
+  editor?.onTechniqueChanged();
 }
 
 function showStartScreen(): void {
@@ -218,24 +245,28 @@ backButton.addEventListener('click', showStartScreen);
 selectTechnique(TECHNIQUES[0], false);
 
 // Optional ?editor=1 query param opens the hidden editor automatically
-if (new URLSearchParams(window.location.search).get('editor') === '1') {
+if (editor && new URLSearchParams(window.location.search).get('editor') === '1') {
   editor.setOpen(true);
 }
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer?.setSize(window.innerWidth, window.innerHeight);
 });
 
 function animate(now: number): void {
+  if (!renderer) {
+    return;
+  }
+
   requestAnimationFrame(animate);
 
   const deltaSeconds = (now - lastFrameTime) / 1000;
   const elapsedSeconds = (now - techniqueStartTime) / 1000;
   lastFrameTime = now;
 
-  if (!editor.getIsAnimationPaused()) {
+  if (!editor?.getIsAnimationPaused()) {
     activeTechnique.update?.(
       techniqueContext,
       elapsedSeconds,
@@ -248,4 +279,6 @@ function animate(now: number): void {
   renderer.render(scene, camera);
 }
 
-requestAnimationFrame(animate);
+if (renderer) {
+  requestAnimationFrame(animate);
+}

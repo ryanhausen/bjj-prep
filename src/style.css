@@ -390,3 +390,28 @@ canvas {
   color: #93c5fd;
   min-height: 16px;
 }
+
+.webgl-fallback {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  color: #cbd5e1;
+}
+
+.webgl-fallback strong {
+  font-size: 16px;
+  color: #f8fafc;
+}
+
+.webgl-fallback p {
+  max-width: 420px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #9ca3af;
+}
