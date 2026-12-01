@@ -93,6 +93,21 @@ canvas {
   margin-left: 4px;
 }
 
+.technique-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.technique-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #9ca3af;
+  margin-bottom: 10px;
+}
+
 .technique-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -120,7 +135,7 @@ canvas {
   transform: translateY(0);
 }
 
-.technique-card h2 {
+.technique-card h3 {
   font-size: 18px;
   font-weight: 600;
   margin-bottom: 4px;

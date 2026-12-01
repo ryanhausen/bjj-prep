@@ -3,6 +3,8 @@ import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js
 import type { DummyRig } from '../dummy';
 import type { ScenePoseData } from './pose';
 
+export type TechniqueCategory = 'guards' | 'submissions';
+
 export interface TechniqueContext {
   red: DummyRig;
   blue: DummyRig;
@@ -13,6 +15,7 @@ export interface TechniqueContext {
 export interface TechniqueDefinition {
   id: string;
   name: string;
+  category: TechniqueCategory;
   subtitle: string;
   description: string;
   defaultPose: ScenePoseData;

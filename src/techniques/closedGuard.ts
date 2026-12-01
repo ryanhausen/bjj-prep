@@ -7,6 +7,7 @@ const basePose = closedGuardPose as ScenePoseData;
 export const closedGuardTechnique: TechniqueDefinition = {
   id: 'closed-guard',
   name: 'Closed Guard',
+  category: 'guards',
   subtitle: 'Bottom Control Position',
   description:
     'Red controls Blue from the bottom by wrapping both legs around Blue’s waist with ankles crossed.',

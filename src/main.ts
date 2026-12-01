@@ -4,6 +4,7 @@ import { createCrashTestDummy } from './dummy';
 import { SceneEditor } from './editor';
 import { createGrayMat } from './mat';
 import {
+  TECHNIQUE_SECTIONS,
   TECHNIQUES,
   type TechniqueContext,
   type TechniqueDefinition,
@@ -152,13 +153,12 @@ function showStartScreen(): void {
   hud!.classList.add('hidden');
 }
 
-// Render start page cards from modular technique registry
-for (const technique of TECHNIQUES) {
+function createTechniqueCard(technique: TechniqueDefinition): HTMLButtonElement {
   const card = document.createElement('button');
   card.type = 'button';
   card.className = 'technique-card';
 
-  const title = document.createElement('h2');
+  const title = document.createElement('h3');
   title.textContent = technique.name;
 
   const subtitle = document.createElement('div');
@@ -171,12 +171,39 @@ for (const technique of TECHNIQUES) {
 
   card.append(title, subtitle, description);
   card.addEventListener('click', () => selectTechnique(technique, true));
-  techniqueList.appendChild(card);
+  return card;
+}
+
+// Render start page sections and cards from modular technique registry
+for (const section of TECHNIQUE_SECTIONS) {
+  const sectionTechniques = TECHNIQUES.filter(
+    (technique) => technique.category === section.category,
+  );
+  if (sectionTechniques.length === 0) {
+    continue;
+  }
+
+  const sectionEl = document.createElement('section');
+  sectionEl.className = 'technique-section';
+
+  const heading = document.createElement('h2');
+  heading.className = 'technique-section-title';
+  heading.textContent = section.title;
+
+  const grid = document.createElement('div');
+  grid.className = 'technique-grid';
+
+  for (const technique of sectionTechniques) {
+    grid.appendChild(createTechniqueCard(technique));
+  }
+
+  sectionEl.append(heading, grid);
+  techniqueList.appendChild(sectionEl);
 }
 
 backButton.addEventListener('click', showStartScreen);
 
-// Initialize default background scene ("Standing")
+// Initialize default background scene
 selectTechnique(TECHNIQUES[0], false);
 
 // Optional ?editor=1 query param opens the hidden editor automatically

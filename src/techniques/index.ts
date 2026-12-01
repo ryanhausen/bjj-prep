@@ -1,12 +1,22 @@
 import { armbarTechnique } from './armbar';
 import { closedGuardTechnique } from './closedGuard';
-import { standingTechnique } from './standing';
-import type { TechniqueDefinition } from './types';
+import type { TechniqueCategory, TechniqueDefinition } from './types';
 
-export type { TechniqueContext, TechniqueDefinition } from './types';
+export type {
+  TechniqueCategory,
+  TechniqueContext,
+  TechniqueDefinition,
+} from './types';
+
+export const TECHNIQUE_SECTIONS: ReadonlyArray<{
+  category: TechniqueCategory;
+  title: string;
+}> = [
+  { category: 'guards', title: 'Guards' },
+  { category: 'submissions', title: 'Submissions' },
+];
 
 export const TECHNIQUES: TechniqueDefinition[] = [
-  standingTechnique,
   closedGuardTechnique,
   armbarTechnique,
 ];
