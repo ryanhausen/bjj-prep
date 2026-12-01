@@ -2,15 +2,33 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createCrashTestDummy } from './dummy';
 import { createGrayMat } from './mat';
+import {
+  TECHNIQUES,
+  type TechniqueContext,
+  type TechniqueDefinition,
+} from './techniques';
 import './style.css';
 
-// 5 feet = 5 * 0.3048 meters = 1.524 meters
-const FIVE_FEET_IN_METERS = 5 * 0.3048;
-const HALF_DISTANCE = FIVE_FEET_IN_METERS / 2;
-
 const container = document.getElementById('app');
-if (!container) {
-  throw new Error('Missing #app container element');
+const startScreen = document.getElementById('start-screen');
+const techniqueList = document.getElementById('technique-list');
+const sceneBar = document.getElementById('scene-bar');
+const backButton = document.getElementById('back-button');
+const sceneTitle = document.getElementById('scene-title');
+const sceneSubtitle = document.getElementById('scene-subtitle');
+const hud = document.getElementById('hud');
+
+if (
+  !container ||
+  !startScreen ||
+  !techniqueList ||
+  !sceneBar ||
+  !backButton ||
+  !sceneTitle ||
+  !sceneSubtitle ||
+  !hud
+) {
+  throw new Error('Missing required UI elements');
 }
 
 const scene = new THREE.Scene();
@@ -64,16 +82,71 @@ scene.add(fillLight);
 const mat = createGrayMat(6);
 scene.add(mat);
 
-// Red and blue crash test dummies, ~5 feet apart, facing each other
+// Red performs the technique onto Blue
 const redDummy = createCrashTestDummy({ color: 0xd63638 });
-redDummy.position.set(-HALF_DISTANCE, 0, 0);
-redDummy.lookAt(HALF_DISTANCE, 0, 0);
-scene.add(redDummy);
+scene.add(redDummy.root);
 
 const blueDummy = createCrashTestDummy({ color: 0x2563eb });
-blueDummy.position.set(HALF_DISTANCE, 0, 0);
-blueDummy.lookAt(-HALF_DISTANCE, 0, 0);
-scene.add(blueDummy);
+scene.add(blueDummy.root);
+
+const techniqueContext: TechniqueContext = {
+  red: redDummy,
+  blue: blueDummy,
+  camera,
+  controls,
+};
+
+let activeTechnique: TechniqueDefinition = TECHNIQUES[0];
+let techniqueStartTime = performance.now();
+let lastFrameTime = techniqueStartTime;
+
+function selectTechnique(technique: TechniqueDefinition, showScene: boolean): void {
+  activeTechnique = technique;
+  techniqueStartTime = performance.now();
+  activeTechnique.setup(techniqueContext);
+
+  sceneTitle!.textContent = technique.name;
+  sceneSubtitle!.textContent = technique.subtitle;
+
+  if (showScene) {
+    startScreen!.classList.add('hidden');
+    sceneBar!.classList.remove('hidden');
+    hud!.classList.remove('hidden');
+  }
+}
+
+function showStartScreen(): void {
+  startScreen!.classList.remove('hidden');
+  sceneBar!.classList.add('hidden');
+  hud!.classList.add('hidden');
+}
+
+// Render start page cards from modular technique registry
+for (const technique of TECHNIQUES) {
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'technique-card';
+
+  const title = document.createElement('h2');
+  title.textContent = technique.name;
+
+  const subtitle = document.createElement('div');
+  subtitle.className = 'card-subtitle';
+  subtitle.textContent = technique.subtitle;
+
+  const description = document.createElement('p');
+  description.className = 'card-description';
+  description.textContent = technique.description;
+
+  card.append(title, subtitle, description);
+  card.addEventListener('click', () => selectTechnique(technique, true));
+  techniqueList.appendChild(card);
+}
+
+backButton.addEventListener('click', showStartScreen);
+
+// Initialize default background scene ("Standing")
+selectTechnique(TECHNIQUES[0], false);
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -81,10 +154,16 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-function animate(): void {
+function animate(now: number): void {
   requestAnimationFrame(animate);
+
+  const deltaSeconds = (now - lastFrameTime) / 1000;
+  const elapsedSeconds = (now - techniqueStartTime) / 1000;
+  lastFrameTime = now;
+
+  activeTechnique.update?.(techniqueContext, elapsedSeconds, deltaSeconds);
   controls.update();
   renderer.render(scene, camera);
 }
 
-animate();
+requestAnimationFrame(animate);

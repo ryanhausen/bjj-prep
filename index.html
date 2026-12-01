@@ -3,11 +3,34 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>BJJ Prep - Mat Scene</title>
+    <title>BJJ Prep - Technique Visualizer</title>
   </head>
   <body>
     <div id="app"></div>
-    <div id="hud">Drag to orbit · Scroll to zoom · Right-drag to pan</div>
+
+    <div id="start-screen" class="overlay">
+      <div class="start-panel">
+        <div class="start-header">
+          <span class="badge">Belt Exam Prep</span>
+          <h1>BJJ Techniques</h1>
+          <p class="legend">
+            <span class="dot red"></span> Red performs the technique on
+            <span class="dot blue"></span> Blue
+          </p>
+        </div>
+        <div id="technique-list" class="technique-grid"></div>
+      </div>
+    </div>
+
+    <div id="scene-bar" class="hidden">
+      <button id="back-button" type="button">← Techniques</button>
+      <div class="scene-info">
+        <span id="scene-title"></span>
+        <span id="scene-subtitle"></span>
+      </div>
+    </div>
+
+    <div id="hud" class="hidden">Drag to orbit · Scroll to zoom · Right-drag to pan</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
