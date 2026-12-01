@@ -190,9 +190,32 @@ canvas {
   flex-direction: column;
 }
 
+.scene-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 #scene-title {
   font-size: 14px;
   font-weight: 600;
+}
+
+.scene-bjjgraph-link {
+  font-size: 12px;
+  font-weight: 500;
+  color: #93c5fd;
+  text-decoration: none;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(147, 197, 253, 0.12);
+  border: 1px solid rgba(147, 197, 253, 0.25);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.scene-bjjgraph-link:hover {
+  background: rgba(147, 197, 253, 0.22);
+  color: #bfdbfe;
 }
 
 #scene-subtitle {

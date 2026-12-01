@@ -18,6 +18,7 @@ export interface TechniqueDefinition {
   category: TechniqueCategory;
   subtitle: string;
   description: string;
+  bjjGraphUrl?: string;
   defaultPose: ScenePoseData;
   setup(ctx: TechniqueContext): void;
   update?(

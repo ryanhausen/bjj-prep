@@ -22,6 +22,9 @@ const techniqueList = document.getElementById('technique-list');
 const sceneBar = document.getElementById('scene-bar');
 const backButton = document.getElementById('back-button');
 const sceneTitle = document.getElementById('scene-title');
+const sceneBjjGraphLink = document.getElementById(
+  'scene-bjjgraph-link',
+) as HTMLAnchorElement | null;
 const sceneSubtitle = document.getElementById('scene-subtitle');
 const hud = document.getElementById('hud');
 
@@ -32,6 +35,7 @@ if (
   !sceneBar ||
   !backButton ||
   !sceneTitle ||
+  !sceneBjjGraphLink ||
   !sceneSubtitle ||
   !hud
 ) {
@@ -136,6 +140,13 @@ function selectTechnique(technique: TechniqueDefinition, showScene: boolean): vo
   }
 
   sceneTitle!.textContent = technique.name;
+  if (technique.bjjGraphUrl) {
+    sceneBjjGraphLink!.href = technique.bjjGraphUrl;
+    sceneBjjGraphLink!.classList.remove('hidden');
+  } else {
+    sceneBjjGraphLink!.removeAttribute('href');
+    sceneBjjGraphLink!.classList.add('hidden');
+  }
   sceneSubtitle!.textContent = technique.subtitle;
 
   if (showScene) {
