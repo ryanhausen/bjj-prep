@@ -384,6 +384,34 @@ canvas {
   gap: 6px;
 }
 
+.editor-submit-wrap {
+  position: relative;
+  flex: 1;
+  display: flex;
+}
+
+.editor-submit-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 130px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 10px;
+  background: rgba(20, 22, 26, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  z-index: 40;
+}
+
+.editor-submit-menu button {
+  text-align: left;
+  white-space: nowrap;
+}
+
 .editor-status {
   font-size: 11px;
   line-height: 1.4;

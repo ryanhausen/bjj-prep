@@ -84,7 +84,24 @@
         <button id="editor-save-repo" class="primary" type="button">
           Save to Repo
         </button>
-        <button id="editor-copy-json" type="button">Copy JSON</button>
+        <div class="editor-submit-wrap">
+          <button
+            id="editor-submit-change"
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded="false"
+          >
+            Submit change
+          </button>
+          <div id="editor-submit-menu" class="editor-submit-menu hidden" role="menu">
+            <button id="editor-submit-github" type="button" role="menuitem">
+              via GitHub
+            </button>
+            <button id="editor-submit-email" type="button" role="menuitem">
+              via Email
+            </button>
+          </div>
+        </div>
         <button id="editor-reset" class="danger" type="button">Reset</button>
       </div>
 

@@ -128,9 +128,16 @@ export class SceneEditor {
   private readonly playPauseBtn: HTMLButtonElement;
   private readonly includeCameraCheckbox: HTMLInputElement;
   private readonly saveRepoBtn: HTMLButtonElement;
-  private readonly copyJsonBtn: HTMLButtonElement;
+  private readonly submitChangeBtn: HTMLButtonElement;
+  private readonly submitMenuEl: HTMLElement;
+  private readonly submitGithubBtn: HTMLButtonElement;
+  private readonly submitEmailBtn: HTMLButtonElement;
   private readonly resetBtn: HTMLButtonElement;
   private readonly statusEl: HTMLElement;
+
+  private static readonly GITHUB_REPO_ISSUES_URL =
+    'https://github.com/ryanhausen/bjj-prep/issues/new';
+  private static readonly SUBMIT_EMAIL = 'ryan.hausen@gmail.com';
 
   private readonly transformControls: TransformControls;
   private readonly gizmoHelper: THREE.Object3D;
@@ -161,7 +168,10 @@ export class SceneEditor {
     this.playPauseBtn = this.requireEl('editor-play-pause') as HTMLButtonElement;
     this.includeCameraCheckbox = this.requireEl('editor-include-camera') as HTMLInputElement;
     this.saveRepoBtn = this.requireEl('editor-save-repo') as HTMLButtonElement;
-    this.copyJsonBtn = this.requireEl('editor-copy-json') as HTMLButtonElement;
+    this.submitChangeBtn = this.requireEl('editor-submit-change') as HTMLButtonElement;
+    this.submitMenuEl = this.requireEl('editor-submit-menu');
+    this.submitGithubBtn = this.requireEl('editor-submit-github') as HTMLButtonElement;
+    this.submitEmailBtn = this.requireEl('editor-submit-email') as HTMLButtonElement;
     this.resetBtn = this.requireEl('editor-reset') as HTMLButtonElement;
     this.statusEl = this.requireEl('editor-status');
 
@@ -251,8 +261,31 @@ export class SceneEditor {
       void this.saveToRepo();
     });
 
-    this.copyJsonBtn.addEventListener('click', () => {
-      void this.copyPoseJson();
+    this.submitChangeBtn.addEventListener('click', () => {
+      const isHidden = this.submitMenuEl.classList.contains('hidden');
+      this.setSubmitMenuOpen(isHidden);
+    });
+
+    this.submitGithubBtn.addEventListener('click', () => {
+      this.setSubmitMenuOpen(false);
+      this.submitViaGitHub();
+    });
+
+    this.submitEmailBtn.addEventListener('click', () => {
+      this.setSubmitMenuOpen(false);
+      this.submitViaEmail();
+    });
+
+    document.addEventListener('pointerdown', (e) => {
+      if (this.submitMenuEl.classList.contains('hidden')) return;
+      const target = e.target as Node | null;
+      if (
+        target &&
+        (this.submitChangeBtn.contains(target) || this.submitMenuEl.contains(target))
+      ) {
+        return;
+      }
+      this.setSubmitMenuOpen(false);
     });
 
     this.resetBtn.addEventListener('click', () => {
@@ -323,6 +356,11 @@ export class SceneEditor {
 
       if (!this.isOpen) return;
 
+      if (e.key === 'Escape' && !this.submitMenuEl.classList.contains('hidden')) {
+        this.setSubmitMenuOpen(false);
+        return;
+      }
+
       if (e.key === 'w' || e.key === 'W') {
         this.setMode('translate');
       } else if (e.key === 'r' || e.key === 'R') {
@@ -358,6 +396,7 @@ export class SceneEditor {
       this.attachGizmo();
       this.setStatus('Click a humanoid part to pose it.');
     } else {
+      this.setSubmitMenuOpen(false);
       this.transformControls.detach();
       this.options.context.controls.enabled = true;
       this.isPaused = false;
@@ -589,20 +628,49 @@ export class SceneEditor {
       this.setStatus(`Saved to ${result.path ?? 'repo'} (ready to commit).`);
     } catch {
       this.setStatus(
-        'Saved locally. Run `npm run dev` to write directly to repo, or use Copy JSON.',
+        'Saved locally. Run `npm run dev` to write directly to repo, or use Submit change.',
       );
     }
   }
 
-  private async copyPoseJson(): Promise<void> {
+  private setSubmitMenuOpen(open: boolean): void {
+    this.submitMenuEl.classList.toggle('hidden', !open);
+    this.submitChangeBtn.setAttribute('aria-expanded', String(open));
+  }
+
+  private buildPoseSubmission(): {
+    sceneName: string;
+    sceneId: string;
+    json: string;
+  } {
+    const technique = this.options.getActiveTechnique();
     const pose = this.persistCurrentPose();
-    const json = JSON.stringify(pose, null, 2);
-    try {
-      await navigator.clipboard.writeText(json);
-      this.setStatus('Copied pose JSON to clipboard.');
-    } catch {
-      this.setStatus('Clipboard blocked; pose saved to localStorage.');
-    }
+    return {
+      sceneName: technique.name,
+      sceneId: technique.id,
+      json: JSON.stringify(pose, null, 2),
+    };
+  }
+
+  private submitViaGitHub(): void {
+    const { sceneName, sceneId, json } = this.buildPoseSubmission();
+    const title = `Pose update: ${sceneName} (${sceneId})`;
+    const body = `Scene: ${sceneName} (${sceneId})\n\n\`\`\`json\n${json}\n\`\`\``;
+    const params = new URLSearchParams({ title, body });
+    const url = `${SceneEditor.GITHUB_REPO_ISSUES_URL}?${params.toString()}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+    this.setStatus('Opened GitHub issue draft.');
+  }
+
+  private submitViaEmail(): void {
+    const { sceneName, sceneId, json } = this.buildPoseSubmission();
+    const subject = `Pose update: ${sceneName} (${sceneId})`;
+    const body = `Scene: ${sceneName} (${sceneId})\n\n${json}`;
+    const mailtoUrl = `mailto:${SceneEditor.SUBMIT_EMAIL}?subject=${encodeURIComponent(
+      subject,
+    )}&body=${encodeURIComponent(body)}`;
+    window.location.href = mailtoUrl;
+    this.setStatus('Opened email draft.');
   }
 
   private setStatus(message: string): void {
