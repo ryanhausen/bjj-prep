@@ -9,6 +9,8 @@ export interface LimbRig {
   upper: THREE.Group;
   lower: THREE.Group;
   end: THREE.Group;
+  upperLength: number;
+  lowerLength: number;
 }
 
 export interface DummyRig {
@@ -193,7 +195,13 @@ export function createCrashTestDummy({
     hand.position.set(0, -0.07, 0.01);
     wrist.add(hand);
 
-    return { upper: shoulder, lower: elbow, end: wrist };
+    return {
+      upper: shoulder,
+      lower: elbow,
+      end: wrist,
+      upperLength: 0.3,
+      lowerLength: 0.27,
+    };
   }
 
   // Legs (+1 = anatomical left, -1 = anatomical right)
@@ -231,7 +239,13 @@ export function createCrashTestDummy({
     foot.position.set(0, -0.04, 0.04);
     ankle.add(foot);
 
-    return { upper: hip, lower: knee, end: ankle };
+    return {
+      upper: hip,
+      lower: knee,
+      end: ankle,
+      upperLength: 0.43,
+      lowerLength: 0.41,
+    };
   }
 
   const leftArm = buildArm(1);

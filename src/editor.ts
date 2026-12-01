@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import type { DummyRig } from './dummy';
+import { aimJointAtWorldTarget, solveTwoBoneIK } from './ik';
 import {
   applyScenePose,
   clearLocalPose,
@@ -46,6 +47,20 @@ const JOINT_LABELS: Record<JointKey, string> = {
   'rightLeg.lower': 'Right Knee / Shin',
   'rightLeg.end': 'Right Ankle / Foot',
 };
+
+function isAnchoredPivot(key: JointKey): boolean {
+  return (
+    key === 'torso' ||
+    key === 'leftArm.upper' ||
+    key === 'rightArm.upper' ||
+    key === 'leftLeg.upper' ||
+    key === 'rightLeg.upper'
+  );
+}
+
+function isIkMoveJoint(key: JointKey): boolean {
+  return key !== 'root' && key !== 'pelvis' && !isAnchoredPivot(key);
+}
 
 function getJointObject(rig: DummyRig, key: JointKey): THREE.Object3D {
   switch (key) {
@@ -128,8 +143,10 @@ export class SceneEditor {
 
   private isOpen = false;
   private isPaused = false;
+  private mode: 'translate' | 'rotate' = 'translate';
   private selectedDummy: 'red' | 'blue' = 'red';
   private selectedJoint: JointKey = 'root';
+  private readonly ikTarget = new THREE.Object3D();
   private pointerDownPos = { x: 0, y: 0 };
   private dragStartPose: ScenePoseData | null = null;
   private readonly undoHistory = new Map<string, ScenePoseData[]>();
@@ -168,12 +185,14 @@ export class SceneEditor {
     this.gizmoHelper = this.transformControls.getHelper();
     this.gizmoHelper.visible = false;
     options.scene.add(this.gizmoHelper);
+    options.scene.add(this.ikTarget);
 
     this.transformControls.addEventListener('dragging-changed', (event) => {
       options.context.controls.enabled = !event.value;
       if (event.value) {
         this.dragStartPose = this.captureCurrentPose();
       } else {
+        this.syncIkTargetToSelectedJoint();
         const currentPose = this.persistCurrentPose();
         if (
           this.dragStartPose &&
@@ -189,6 +208,9 @@ export class SceneEditor {
     });
 
     this.transformControls.addEventListener('objectChange', () => {
+      if (this.mode === 'translate' && isIkMoveJoint(this.selectedJoint)) {
+        this.applyIkForSelectedJoint();
+      }
       this.persistCurrentPose();
     });
 
@@ -351,13 +373,32 @@ export class SceneEditor {
   }
 
   private setMode(mode: 'translate' | 'rotate'): void {
+    if (mode === 'translate' && isAnchoredPivot(this.selectedJoint)) {
+      this.mode = 'rotate';
+      this.transformControls.setMode('rotate');
+      this.modeTranslateBtn.classList.remove('active');
+      this.modeRotateBtn.classList.add('active');
+      this.setStatus('Anchored joint — use Rotate (R) to keep body contiguous.');
+      this.attachGizmo();
+      return;
+    }
+
+    const modeChanged = this.mode !== mode;
+    this.mode = mode;
     this.transformControls.setMode(mode);
     this.modeTranslateBtn.classList.toggle('active', mode === 'translate');
     this.modeRotateBtn.classList.toggle('active', mode === 'rotate');
+    if (modeChanged) {
+      this.attachGizmo();
+    }
   }
 
   private autoPickModeForJoint(): void {
-    if (this.selectedJoint === 'root' || this.selectedJoint === 'pelvis') {
+    if (
+      this.selectedJoint === 'root' ||
+      this.selectedJoint === 'pelvis' ||
+      this.selectedJoint.endsWith('.end')
+    ) {
       this.setMode('translate');
     } else {
       this.setMode('rotate');
@@ -368,14 +409,69 @@ export class SceneEditor {
     this.playPauseBtn.textContent = this.isPaused ? '▶ Resume Anim' : '⏸ Pause Anim';
   }
 
+  private getSelectedRig(): DummyRig {
+    return this.selectedDummy === 'red'
+      ? this.options.context.red
+      : this.options.context.blue;
+  }
+
+  private syncIkTargetToSelectedJoint(): void {
+    if (this.mode !== 'translate' || !isIkMoveJoint(this.selectedJoint)) return;
+    const rig = this.getSelectedRig();
+    rig.root.updateMatrixWorld(true);
+    const target = getJointObject(rig, this.selectedJoint);
+    target.getWorldPosition(this.ikTarget.position);
+  }
+
+  private applyIkForSelectedJoint(): void {
+    const rig = this.getSelectedRig();
+    const targetPos = this.ikTarget.position;
+
+    switch (this.selectedJoint) {
+      case 'head':
+        aimJointAtWorldTarget(rig.torso, rig.head, targetPos);
+        break;
+      case 'leftArm.lower':
+        aimJointAtWorldTarget(rig.leftArm.upper, rig.leftArm.lower, targetPos);
+        break;
+      case 'rightArm.lower':
+        aimJointAtWorldTarget(rig.rightArm.upper, rig.rightArm.lower, targetPos);
+        break;
+      case 'leftLeg.lower':
+        aimJointAtWorldTarget(rig.leftLeg.upper, rig.leftLeg.lower, targetPos);
+        break;
+      case 'rightLeg.lower':
+        aimJointAtWorldTarget(rig.rightLeg.upper, rig.rightLeg.lower, targetPos);
+        break;
+      case 'leftArm.end':
+        solveTwoBoneIK(rig.leftArm, targetPos, false);
+        break;
+      case 'rightArm.end':
+        solveTwoBoneIK(rig.rightArm, targetPos, false);
+        break;
+      case 'leftLeg.end':
+        solveTwoBoneIK(rig.leftLeg, targetPos, true);
+        break;
+      case 'rightLeg.end':
+        solveTwoBoneIK(rig.rightLeg, targetPos, true);
+        break;
+    }
+  }
+
   private attachGizmo(): void {
     if (!this.isOpen) return;
-    const rig =
-      this.selectedDummy === 'red'
-        ? this.options.context.red
-        : this.options.context.blue;
-    const target = getJointObject(rig, this.selectedJoint);
-    this.transformControls.attach(target);
+    this.modeTranslateBtn.disabled = isAnchoredPivot(this.selectedJoint);
+
+    const rig = this.getSelectedRig();
+    if (this.mode === 'translate' && isIkMoveJoint(this.selectedJoint)) {
+      this.syncIkTargetToSelectedJoint();
+      this.transformControls.attach(this.ikTarget);
+      this.transformControls.setMode('translate');
+    } else {
+      const target = getJointObject(rig, this.selectedJoint);
+      this.transformControls.attach(target);
+      this.transformControls.setMode(this.mode);
+    }
   }
 
   private pickHumanoidJoint(event: PointerEvent): void {

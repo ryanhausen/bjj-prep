@@ -300,8 +300,13 @@ canvas {
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-#editor-panel button:hover {
+#editor-panel button:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.14);
+}
+
+#editor-panel button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 #editor-panel button.active {
