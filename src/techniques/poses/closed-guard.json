@@ -1,0 +1,60 @@
+{
+  "red": {
+    "rootPosition": [-0.36, 0, 0],
+    "rootRotation": [0, 1.5708, 0],
+    "pelvisPosition": [0, 0.14, 0],
+    "pelvisRotation": [-1.4108, 0, 0],
+    "torsoRotation": [0.18, 0, 0],
+    "headRotation": [0.28, 0, 0],
+    "leftArm": {
+      "upper": [-1.15, 0, -0.22],
+      "lower": [-0.65, 0, 0],
+      "end": [0, 0, 0]
+    },
+    "rightArm": {
+      "upper": [-1.15, 0, 0.22],
+      "lower": [-0.65, 0, 0],
+      "end": [0, 0, 0]
+    },
+    "leftLeg": {
+      "upper": [-1.12, -0.28, 0.44],
+      "lower": [1.48, 0, -0.22],
+      "end": [0.25, 0, 0]
+    },
+    "rightLeg": {
+      "upper": [-1.18, 0.28, -0.44],
+      "lower": [1.52, 0, 0.22],
+      "end": [0.25, 0, 0]
+    }
+  },
+  "blue": {
+    "rootPosition": [0.38, 0, 0],
+    "rootRotation": [0, -1.5708, 0],
+    "pelvisPosition": [0, 0.49, 0],
+    "pelvisRotation": [0, 0, 0],
+    "torsoRotation": [0.24, 0, 0],
+    "headRotation": [0.18, 0, 0],
+    "leftArm": {
+      "upper": [-0.68, 0, -0.18],
+      "lower": [-0.55, 0, 0],
+      "end": [0, 0, 0]
+    },
+    "rightArm": {
+      "upper": [-0.68, 0, 0.18],
+      "lower": [-0.55, 0, 0],
+      "end": [0, 0, 0]
+    },
+    "leftLeg": {
+      "upper": [-0.08, 0, 0.24],
+      "lower": [1.52, 0, 0],
+      "end": [0.75, 0, 0]
+    },
+    "rightLeg": {
+      "upper": [-0.08, 0, -0.24],
+      "lower": [1.52, 0, 0],
+      "end": [0.75, 0, 0]
+    }
+  },
+  "cameraPosition": [0, 1.35, 3.0],
+  "controlsTarget": [0, 0.48, 0]
+}

@@ -1,12 +1,18 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createCrashTestDummy } from './dummy';
+import { SceneEditor } from './editor';
 import { createGrayMat } from './mat';
 import {
   TECHNIQUES,
   type TechniqueContext,
   type TechniqueDefinition,
 } from './techniques';
+import {
+  applyScenePose,
+  loadLocalPose,
+  type ScenePoseData,
+} from './techniques/pose';
 import './style.css';
 
 const container = document.getElementById('app');
@@ -97,13 +103,36 @@ const techniqueContext: TechniqueContext = {
 };
 
 let activeTechnique: TechniqueDefinition = TECHNIQUES[0];
+let activePose: ScenePoseData = activeTechnique.defaultPose;
 let techniqueStartTime = performance.now();
 let lastFrameTime = techniqueStartTime;
+
+const editor = new SceneEditor({
+  scene,
+  renderer,
+  context: techniqueContext,
+  getActiveTechnique: () => activeTechnique,
+  onPoseChanged: (pose) => {
+    activePose = pose;
+  },
+  onResetPose: () => {
+    activePose = activeTechnique.defaultPose;
+    activeTechnique.setup(techniqueContext);
+  },
+});
 
 function selectTechnique(technique: TechniqueDefinition, showScene: boolean): void {
   activeTechnique = technique;
   techniqueStartTime = performance.now();
-  activeTechnique.setup(techniqueContext);
+
+  const savedPose = loadLocalPose(technique.id);
+  if (savedPose) {
+    activePose = savedPose;
+    applyScenePose(techniqueContext, savedPose);
+  } else {
+    activePose = technique.defaultPose;
+    activeTechnique.setup(techniqueContext);
+  }
 
   sceneTitle!.textContent = technique.name;
   sceneSubtitle!.textContent = technique.subtitle;
@@ -113,6 +142,8 @@ function selectTechnique(technique: TechniqueDefinition, showScene: boolean): vo
     sceneBar!.classList.remove('hidden');
     hud!.classList.remove('hidden');
   }
+
+  editor.onTechniqueChanged();
 }
 
 function showStartScreen(): void {
@@ -148,6 +179,11 @@ backButton.addEventListener('click', showStartScreen);
 // Initialize default background scene ("Standing")
 selectTechnique(TECHNIQUES[0], false);
 
+// Optional ?editor=1 query param opens the hidden editor automatically
+if (new URLSearchParams(window.location.search).get('editor') === '1') {
+  editor.setOpen(true);
+}
+
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -161,7 +197,15 @@ function animate(now: number): void {
   const elapsedSeconds = (now - techniqueStartTime) / 1000;
   lastFrameTime = now;
 
-  activeTechnique.update?.(techniqueContext, elapsedSeconds, deltaSeconds);
+  if (!editor.getIsAnimationPaused()) {
+    activeTechnique.update?.(
+      techniqueContext,
+      elapsedSeconds,
+      deltaSeconds,
+      activePose,
+    );
+  }
+
   controls.update();
   renderer.render(scene, camera);
 }

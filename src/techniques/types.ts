@@ -1,6 +1,7 @@
-import * as THREE from 'three';
+import type * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { DummyRig } from '../dummy';
+import type { ScenePoseData } from './pose';
 
 export interface TechniqueContext {
   red: DummyRig;
@@ -14,6 +15,12 @@ export interface TechniqueDefinition {
   name: string;
   subtitle: string;
   description: string;
+  defaultPose: ScenePoseData;
   setup(ctx: TechniqueContext): void;
-  update?(ctx: TechniqueContext, elapsedSeconds: number, deltaSeconds: number): void;
+  update?(
+    ctx: TechniqueContext,
+    elapsedSeconds: number,
+    deltaSeconds: number,
+    activePose?: ScenePoseData,
+  ): void;
 }

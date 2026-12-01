@@ -30,6 +30,57 @@
       </div>
     </div>
 
+    <aside id="editor-panel" class="hidden" aria-label="Scene Editor">
+      <div class="editor-header">
+        <div>
+          <strong>Scene Editor</strong>
+          <span class="editor-hint">Shift+E to toggle</span>
+        </div>
+        <button id="editor-close" type="button" title="Close editor">×</button>
+      </div>
+
+      <div class="editor-row">
+        <label for="editor-dummy">Humanoid</label>
+        <select id="editor-dummy">
+          <option value="red">Red (Performer)</option>
+          <option value="blue">Blue (Partner)</option>
+        </select>
+      </div>
+
+      <div class="editor-row">
+        <label for="editor-joint">Joint / Part</label>
+        <select id="editor-joint"></select>
+      </div>
+
+      <div class="editor-btn-group">
+        <button id="editor-mode-translate" class="active" type="button" title="Shortcut: W">
+          Move (W)
+        </button>
+        <button id="editor-mode-rotate" type="button" title="Shortcut: R">
+          Rotate (R)
+        </button>
+      </div>
+
+      <div class="editor-btn-group">
+        <button id="editor-play-pause" type="button">▶ Resume Anim</button>
+      </div>
+
+      <label class="editor-checkbox">
+        <input id="editor-include-camera" type="checkbox" checked />
+        <span>Include camera angle on save</span>
+      </label>
+
+      <div class="editor-actions">
+        <button id="editor-save-repo" class="primary" type="button">
+          Save to Repo
+        </button>
+        <button id="editor-copy-json" type="button">Copy JSON</button>
+        <button id="editor-reset" class="danger" type="button">Reset</button>
+      </div>
+
+      <p id="editor-status" class="editor-status">Click a humanoid part to pose it.</p>
+    </aside>
+
     <div id="hud" class="hidden">Drag to orbit · Scroll to zoom · Right-drag to pan</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
