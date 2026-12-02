@@ -10,7 +10,7 @@ export const closedGuardTechnique: TechniqueDefinition = {
   category: 'guards',
   subtitle: 'Bottom Control Position',
   description:
-    'Red controls Blue from the bottom by wrapping both legs around Blue’s waist with ankles crossed.',
+    'Opponent’s torso trapped between your legs with their hips unable to move laterally or create significant distance. Your hips stay connected to theirs, eliminating space that would allow them to establish posture or begin systematic passing sequences.',
   bjjGraphUrl: 'https://bjjgraph.org/Positions/Closed-Guard/Bottom',
   defaultPose: basePose,
   setup(ctx) {

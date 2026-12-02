@@ -10,7 +10,7 @@ export const armbarTechnique: TechniqueDefinition = {
   category: 'submissions',
   subtitle: 'Joint Lock Submission',
   description:
-    'Red pinches both knees across Blue’s chest and neck, hugs Blue’s right wrist to the chest, and extends the hips into the elbow.',
+    'The Armbar from Mount is an elbow-hyperextension joint lock attacked from the dominant mount, isolating one of the opponent’s arms and swinging a leg over their head to extend the trapped elbow against your hips until they tap.',
   bjjGraphUrl: 'https://bjjgraph.org/Submissions/Armbar/from-Mount',
   defaultPose: basePose,
   setup(ctx) {
