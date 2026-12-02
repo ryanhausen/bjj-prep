@@ -1,5 +1,6 @@
 import { armbarTechnique } from './armbar';
 import { closedGuardTechnique } from './closedGuard';
+import { triangleTechnique } from './triangle';
 import type { TechniqueCategory, TechniqueDefinition } from './types';
 
 export type {
@@ -19,6 +20,7 @@ export const TECHNIQUE_SECTIONS: ReadonlyArray<{
 export const TECHNIQUES: TechniqueDefinition[] = [
   closedGuardTechnique,
   armbarTechnique,
+  triangleTechnique,
 ];
 
 export function getTechniqueById(id: string): TechniqueDefinition | undefined {
