@@ -1,5 +1,6 @@
 import { armbarTechnique } from './armbar';
 import { closedGuardTechnique } from './closedGuard';
+import { halfGuardTechnique } from './halfGuard';
 import { rearNakedChokeTechnique } from './rearNakedChoke';
 import { triangleTechnique } from './triangle';
 import type { TechniqueCategory, TechniqueDefinition } from './types';
@@ -20,6 +21,7 @@ export const TECHNIQUE_SECTIONS: ReadonlyArray<{
 
 export const TECHNIQUES: TechniqueDefinition[] = [
   closedGuardTechnique,
+  halfGuardTechnique,
   armbarTechnique,
   triangleTechnique,
   rearNakedChokeTechnique,
