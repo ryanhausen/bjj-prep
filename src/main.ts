@@ -9,8 +9,10 @@ import {
   type TechniqueContext,
   type TechniqueDefinition,
 } from './techniques';
+import { evaluateSceneAnimation } from './techniques/animation';
 import {
   applyScenePose,
+  clonePoseData,
   loadLocalPose,
   type ScenePoseData,
 } from './techniques/pose';
@@ -133,9 +135,25 @@ async function start(): Promise<void> {
   };
 
   let activeTechnique: TechniqueDefinition = TECHNIQUES[0];
-  let activePose: ScenePoseData = activeTechnique.defaultPose;
-  let techniqueStartTime = performance.now();
-  let lastFrameTime = techniqueStartTime;
+  let activePose: ScenePoseData = clonePoseData(activeTechnique.defaultPose);
+  let animationTime = 0;
+  let lastFrameTime = performance.now();
+
+  function applyAnimationFrame(timeSeconds: number, deltaSeconds: number): void {
+    if (activeTechnique.update) {
+      activeTechnique.update(
+        techniqueContext,
+        timeSeconds,
+        deltaSeconds,
+        activePose,
+      );
+    } else if (
+      activePose.animation &&
+      activePose.animation.keyframes.length > 1
+    ) {
+      evaluateSceneAnimation(techniqueContext, activePose, timeSeconds);
+    }
+  }
 
   const editor = renderer
     ? new SceneEditor({
@@ -143,26 +161,45 @@ async function start(): Promise<void> {
         renderer,
         context: techniqueContext,
         getActiveTechnique: () => activeTechnique,
+        getActivePose: () => activePose,
+        getAnimationTime: () => animationTime,
         onPoseChanged: (pose) => {
           activePose = pose;
         },
         onResetPose: () => {
-          activePose = activeTechnique.defaultPose;
+          activePose = clonePoseData(activeTechnique.defaultPose);
+          animationTime = 0;
           activeTechnique.setup(techniqueContext);
+        },
+        onSeekAnimationTime: (timeSeconds) => {
+          animationTime = timeSeconds;
+        },
+        onPreviewAtTime: (timeSeconds) => {
+          animationTime = timeSeconds;
+          applyAnimationFrame(animationTime, 0);
+          redDummy.sync();
+          blueDummy.sync();
         },
       })
     : null;
 
   function selectTechnique(technique: TechniqueDefinition, showScene: boolean): void {
     activeTechnique = technique;
-    techniqueStartTime = performance.now();
+    animationTime = 0;
 
     const savedPose = loadLocalPose(technique.id);
     if (savedPose) {
+      if (!savedPose.animation && technique.defaultPose.animation) {
+        savedPose.animation = clonePoseData(technique.defaultPose.animation);
+        if (savedPose.animation.keyframes.length > 0) {
+          savedPose.animation.keyframes[0].red = clonePoseData(savedPose.red);
+          savedPose.animation.keyframes[0].blue = clonePoseData(savedPose.blue);
+        }
+      }
       activePose = savedPose;
       applyScenePose(techniqueContext, savedPose);
     } else {
-      activePose = technique.defaultPose;
+      activePose = clonePoseData(technique.defaultPose);
       activeTechnique.setup(techniqueContext);
     }
 
@@ -265,16 +302,13 @@ async function start(): Promise<void> {
     requestAnimationFrame(animate);
 
     const deltaSeconds = (now - lastFrameTime) / 1000;
-    const elapsedSeconds = (now - techniqueStartTime) / 1000;
     lastFrameTime = now;
 
     if (!editor?.getIsAnimationPaused()) {
-      activeTechnique.update?.(
-        techniqueContext,
-        elapsedSeconds,
-        deltaSeconds,
-        activePose,
-      );
+      const clampedDelta = THREE.MathUtils.clamp(deltaSeconds, 0, 0.05);
+      animationTime += clampedDelta;
+      applyAnimationFrame(animationTime, clampedDelta);
+      editor?.onAnimationTick(animationTime);
     }
 
     redDummy.sync();

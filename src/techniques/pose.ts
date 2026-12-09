@@ -22,11 +22,31 @@ export interface DummyPoseData {
   rightLeg: LimbPoseData;
 }
 
+export interface AnimationKeyframeData {
+  name?: string;
+  /** Transition duration in seconds into this keyframe from the previous keyframe. */
+  duration: number;
+  /** Optional hold duration in seconds at this keyframe. */
+  hold?: number;
+  red: DummyPoseData;
+  blue: DummyPoseData;
+  /** Optional technique-specific leg-grip IK hint. */
+  gripWeight?: number;
+  legGripT?: number;
+}
+
+export interface SceneAnimationData {
+  keyframes: AnimationKeyframeData[];
+  /** Defaults to true when omitted. */
+  loop?: boolean;
+}
+
 export interface ScenePoseData {
   red: DummyPoseData;
   blue: DummyPoseData;
   cameraPosition?: Vec3Tuple;
   controlsTarget?: Vec3Tuple;
+  animation?: SceneAnimationData;
 }
 
 const STORAGE_PREFIX = 'bjj-prep:pose:';
@@ -112,6 +132,44 @@ export function extractScenePose(
   }
 
   return data;
+}
+
+export function clonePoseData<T>(data: T): T {
+  return JSON.parse(JSON.stringify(data)) as T;
+}
+
+export function getPoseKeyframes(pose: ScenePoseData): AnimationKeyframeData[] {
+  if (pose.animation && pose.animation.keyframes.length > 0) {
+    return pose.animation.keyframes;
+  }
+  return [
+    {
+      name: 'Pose 1',
+      duration: 0.6,
+      hold: 0,
+      red: pose.red,
+      blue: pose.blue,
+    },
+  ];
+}
+
+export function applyKeyframePose(
+  ctx: TechniqueContext,
+  pose: ScenePoseData,
+  keyframeIndex: number,
+  applyCamera = false,
+): void {
+  const keyframes = getPoseKeyframes(pose);
+  const clampedIndex = Math.max(0, Math.min(keyframeIndex, keyframes.length - 1));
+  const kf = keyframes[clampedIndex];
+  applyDummyPose(ctx.red, kf.red);
+  applyDummyPose(ctx.blue, kf.blue);
+
+  if (applyCamera && pose.cameraPosition && pose.controlsTarget) {
+    ctx.camera.position.set(...pose.cameraPosition);
+    ctx.controls.target.set(...pose.controlsTarget);
+    ctx.controls.update();
+  }
 }
 
 export function applyScenePose(

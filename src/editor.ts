@@ -6,11 +6,15 @@ import {
   type DummyRig,
 } from './dummy';
 import { aimJointAtWorldTarget, solveTwoBoneIK } from './ik';
+import { buildSceneTimeline, sampleTimeline } from './techniques/animation';
 import {
-  applyScenePose,
+  applyKeyframePose,
   clearLocalPose,
+  clonePoseData,
   extractScenePose,
+  getPoseKeyframes,
   saveLocalPose,
+  type AnimationKeyframeData,
   type ScenePoseData,
 } from './techniques/pose';
 import type { TechniqueContext, TechniqueDefinition } from './techniques/types';
@@ -87,23 +91,47 @@ function getJointObject(rig: DummyRig, key: JointKey): THREE.Object3D {
   }
 }
 
+interface UndoSnapshot {
+  pose: ScenePoseData;
+  selectedKeyframeIndex: number;
+}
+
 export interface SceneEditorOptions {
   scene: THREE.Scene;
   renderer: THREE.WebGLRenderer;
   context: TechniqueContext;
   getActiveTechnique: () => TechniqueDefinition;
+  getActivePose: () => ScenePoseData;
+  getAnimationTime: () => number;
   onPoseChanged: (pose: ScenePoseData) => void;
   onResetPose: () => void;
+  onSeekAnimationTime: (timeSeconds: number) => void;
+  onPreviewAtTime: (timeSeconds: number) => void;
 }
 
 export class SceneEditor {
   private readonly panel: HTMLElement;
   private readonly closeBtn: HTMLButtonElement;
+  private readonly animSummaryEl: HTMLElement;
+  private readonly keyframesEl: HTMLElement;
+  private readonly kfAddBtn: HTMLButtonElement;
+  private readonly kfMovePrevBtn: HTMLButtonElement;
+  private readonly kfMoveNextBtn: HTMLButtonElement;
+  private readonly kfDeleteBtn: HTMLButtonElement;
+  private readonly kfDetailsEl: HTMLElement;
+  private readonly kfNameInput: HTMLInputElement;
+  private readonly kfDurationInput: HTMLInputElement;
+  private readonly kfHoldInput: HTMLInputElement;
+  private readonly playPauseBtn: HTMLButtonElement;
+  private readonly animLoopWrapEl: HTMLElement;
+  private readonly animLoopCheckbox: HTMLInputElement;
+  private readonly scrubberRowEl: HTMLElement;
+  private readonly scrubberInput: HTMLInputElement;
+  private readonly timeLabelEl: HTMLElement;
   private readonly dummySelect: HTMLSelectElement;
   private readonly jointSelect: HTMLSelectElement;
   private readonly modeTranslateBtn: HTMLButtonElement;
   private readonly modeRotateBtn: HTMLButtonElement;
-  private readonly playPauseBtn: HTMLButtonElement;
   private readonly includeCameraCheckbox: HTMLInputElement;
   private readonly saveRepoBtn: HTMLButtonElement;
   private readonly submitChangeBtn: HTMLButtonElement;
@@ -116,32 +144,50 @@ export class SceneEditor {
   private static readonly GITHUB_REPO_ISSUES_URL =
     'https://github.com/ryanhausen/bjj-prep/issues/new';
   private static readonly SUBMIT_EMAIL = 'ryan.hausen@gmail.com';
+  private static readonly MAX_UNDO_STEPS = 50;
 
   private readonly transformControls: TransformControls;
   private readonly gizmoHelper: THREE.Object3D;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
 
-  private static readonly MAX_UNDO_STEPS = 50;
-
   private isOpen = false;
   private isPaused = false;
+  private isPreviewingMidFrame = false;
+  private selectedKeyframeIndex = 0;
+  private keyframeButtons: HTMLButtonElement[] = [];
   private mode: 'translate' | 'rotate' = 'translate';
   private selectedDummy: 'red' | 'blue' = 'red';
   private selectedJoint: JointKey = 'root';
   private readonly ikTarget = new THREE.Object3D();
   private pointerDownPos = { x: 0, y: 0 };
-  private dragStartPose: ScenePoseData | null = null;
-  private readonly undoHistory = new Map<string, ScenePoseData[]>();
+  private dragStartSnapshot: UndoSnapshot | null = null;
+  private fieldFocusSnapshot: UndoSnapshot | null = null;
+  private readonly undoHistory = new Map<string, UndoSnapshot[]>();
 
   constructor(private readonly options: SceneEditorOptions) {
     this.panel = this.requireEl('editor-panel');
     this.closeBtn = this.requireEl('editor-close') as HTMLButtonElement;
+    this.animSummaryEl = this.requireEl('editor-anim-summary');
+    this.keyframesEl = this.requireEl('editor-keyframes');
+    this.kfAddBtn = this.requireEl('editor-kf-add') as HTMLButtonElement;
+    this.kfMovePrevBtn = this.requireEl('editor-kf-move-prev') as HTMLButtonElement;
+    this.kfMoveNextBtn = this.requireEl('editor-kf-move-next') as HTMLButtonElement;
+    this.kfDeleteBtn = this.requireEl('editor-kf-delete') as HTMLButtonElement;
+    this.kfDetailsEl = this.requireEl('editor-kf-details');
+    this.kfNameInput = this.requireEl('editor-kf-name') as HTMLInputElement;
+    this.kfDurationInput = this.requireEl('editor-kf-duration') as HTMLInputElement;
+    this.kfHoldInput = this.requireEl('editor-kf-hold') as HTMLInputElement;
+    this.playPauseBtn = this.requireEl('editor-play-pause') as HTMLButtonElement;
+    this.animLoopWrapEl = this.requireEl('editor-anim-loop-wrap');
+    this.animLoopCheckbox = this.requireEl('editor-anim-loop') as HTMLInputElement;
+    this.scrubberRowEl = this.requireEl('editor-scrubber-row');
+    this.scrubberInput = this.requireEl('editor-scrubber') as HTMLInputElement;
+    this.timeLabelEl = this.requireEl('editor-time-label');
     this.dummySelect = this.requireEl('editor-dummy') as HTMLSelectElement;
     this.jointSelect = this.requireEl('editor-joint') as HTMLSelectElement;
     this.modeTranslateBtn = this.requireEl('editor-mode-translate') as HTMLButtonElement;
     this.modeRotateBtn = this.requireEl('editor-mode-rotate') as HTMLButtonElement;
-    this.playPauseBtn = this.requireEl('editor-play-pause') as HTMLButtonElement;
     this.includeCameraCheckbox = this.requireEl('editor-include-camera') as HTMLInputElement;
     this.saveRepoBtn = this.requireEl('editor-save-repo') as HTMLButtonElement;
     this.submitChangeBtn = this.requireEl('editor-submit-change') as HTMLButtonElement;
@@ -151,7 +197,6 @@ export class SceneEditor {
     this.resetBtn = this.requireEl('editor-reset') as HTMLButtonElement;
     this.statusEl = this.requireEl('editor-status');
 
-    // Populate joint dropdown
     for (const [key, label] of Object.entries(JOINT_LABELS)) {
       const opt = document.createElement('option');
       opt.value = key;
@@ -159,7 +204,6 @@ export class SceneEditor {
       this.jointSelect.appendChild(opt);
     }
 
-    // Set up TransformControls
     this.transformControls = new TransformControls(
       options.context.camera,
       options.renderer.domElement,
@@ -173,20 +217,20 @@ export class SceneEditor {
     this.transformControls.addEventListener('dragging-changed', (event) => {
       options.context.controls.enabled = !event.value;
       if (event.value) {
-        this.dragStartPose = this.captureCurrentPose();
+        this.dragStartSnapshot = this.captureSnapshot();
       } else {
         this.syncIkTargetToSelectedJoint();
         const currentPose = this.persistCurrentPose();
         if (
-          this.dragStartPose &&
-          !this.posesEqual(this.dragStartPose, currentPose)
+          this.dragStartSnapshot &&
+          !this.posesEqual(this.dragStartSnapshot.pose, currentPose)
         ) {
           this.pushUndoState(
             this.options.getActiveTechnique().id,
-            this.dragStartPose,
+            this.dragStartSnapshot,
           );
         }
-        this.dragStartPose = null;
+        this.dragStartSnapshot = null;
       }
     });
 
@@ -211,6 +255,31 @@ export class SceneEditor {
   private bindEvents(): void {
     this.closeBtn.addEventListener('click', () => this.setOpen(false));
 
+    this.kfAddBtn.addEventListener('click', () => this.addKeyframe());
+    this.kfMovePrevBtn.addEventListener('click', () => this.moveKeyframe(-1));
+    this.kfMoveNextBtn.addEventListener('click', () => this.moveKeyframe(1));
+    this.kfDeleteBtn.addEventListener('click', () => this.deleteSelectedKeyframe());
+
+    for (const input of [this.kfNameInput, this.kfDurationInput, this.kfHoldInput]) {
+      input.addEventListener('focus', () => {
+        this.fieldFocusSnapshot = this.captureSnapshot();
+      });
+      input.addEventListener('input', () => {
+        this.applyKeyframeFieldInputs(false);
+      });
+      input.addEventListener('change', () => {
+        this.applyKeyframeFieldInputs(true);
+      });
+    }
+
+    this.animLoopCheckbox.addEventListener('change', () => {
+      this.toggleLoopSetting();
+    });
+
+    this.scrubberInput.addEventListener('input', () => {
+      this.scrubToTime(Number(this.scrubberInput.value));
+    });
+
     this.dummySelect.addEventListener('change', () => {
       this.selectedDummy = this.dummySelect.value as 'red' | 'blue';
       this.attachGizmo();
@@ -226,8 +295,7 @@ export class SceneEditor {
     this.modeRotateBtn.addEventListener('click', () => this.setMode('rotate'));
 
     this.playPauseBtn.addEventListener('click', () => {
-      this.isPaused = !this.isPaused;
-      this.syncPlayPauseButton();
+      this.togglePlayPause();
     });
 
     this.saveRepoBtn.addEventListener('click', () => {
@@ -263,13 +331,18 @@ export class SceneEditor {
 
     this.resetBtn.addEventListener('click', () => {
       const technique = this.options.getActiveTechnique();
-      const previousPose = this.captureCurrentPose();
+      const previousSnapshot = this.captureSnapshot();
       clearLocalPose(technique.id);
       this.options.onResetPose();
+      this.selectedKeyframeIndex = 0;
+      this.isPaused = true;
+      this.isPreviewingMidFrame = false;
+      this.syncPlayPauseButton();
+      this.refreshAnimationUI();
       this.attachGizmo();
-      const resetPose = this.captureCurrentPose();
-      if (!this.posesEqual(previousPose, resetPose)) {
-        this.pushUndoState(technique.id, previousPose);
+      const resetPose = this.options.getActivePose();
+      if (!this.posesEqual(previousSnapshot.pose, resetPose)) {
+        this.pushUndoState(technique.id, previousSnapshot);
       }
       this.setStatus('Reset to committed default pose.');
     });
@@ -287,16 +360,23 @@ export class SceneEditor {
       const dy = e.clientY - this.pointerDownPos.y;
       if (dx * dx + dy * dy > 25) return; // ignore orbit drags
 
+      if (!this.isPaused || this.isPreviewingMidFrame) {
+        this.setStatus('Click a keyframe in the editor to pose joints.');
+        return;
+      }
+
       this.pickHumanoidJoint(e);
     });
 
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement | null;
-      const isFormControl =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'SELECT' ||
-          target.tagName === 'TEXTAREA');
+      const isTextField =
+        target?.tagName === 'TEXTAREA' ||
+        (target?.tagName === 'INPUT' &&
+          (target as HTMLInputElement).type !== 'checkbox' &&
+          (target as HTMLInputElement).type !== 'range' &&
+          (target as HTMLInputElement).type !== 'button');
+      const isSelect = target?.tagName === 'SELECT';
 
       const isUndo =
         (e.ctrlKey || e.metaKey) &&
@@ -304,20 +384,13 @@ export class SceneEditor {
         !e.altKey &&
         e.key.toLowerCase() === 'z';
 
-      if (isUndo && this.isOpen) {
-        const isTextField =
-          target?.tagName === 'TEXTAREA' ||
-          (target?.tagName === 'INPUT' &&
-            (target as HTMLInputElement).type !== 'checkbox' &&
-            (target as HTMLInputElement).type !== 'button');
-        if (!isTextField) {
-          e.preventDefault();
-          this.undoLastChange();
-          return;
-        }
+      if (isUndo && this.isOpen && !isTextField) {
+        e.preventDefault();
+        this.undoLastChange();
+        return;
       }
 
-      if (isFormControl) {
+      if (isTextField || isSelect) {
         return;
       }
 
@@ -340,8 +413,7 @@ export class SceneEditor {
         this.setMode('rotate');
       } else if (e.key === ' ') {
         e.preventDefault();
-        this.isPaused = !this.isPaused;
-        this.syncPlayPauseButton();
+        this.togglePlayPause();
       }
     });
   }
@@ -361,27 +433,367 @@ export class SceneEditor {
   public setOpen(open: boolean): void {
     this.isOpen = open;
     this.panel.classList.toggle('hidden', !open);
-    this.gizmoHelper.visible = open;
 
     if (open) {
-      this.isPaused = true;
-      this.syncPlayPauseButton();
-      this.attachGizmo();
-      this.setStatus('Click a humanoid part to pose it.');
+      const pose = this.options.getActivePose();
+      const timeline = buildSceneTimeline(pose);
+      let startIdx = 0;
+      if (timeline.keyframes.length > 1) {
+        const sample = sampleTimeline(timeline, this.options.getAnimationTime());
+        startIdx = sample ? sample.activeKeyframeIndex : 0;
+      }
+      this.selectKeyframe(startIdx);
+      this.setStatus(
+        timeline.keyframes.length > 1
+          ? `Editing keyframe ${startIdx + 1} — click a humanoid part to pose it.`
+          : 'Click a humanoid part to pose it.',
+      );
     } else {
       this.setSubmitMenuOpen(false);
       this.transformControls.detach();
+      this.gizmoHelper.visible = false;
       this.options.context.controls.enabled = true;
       this.isPaused = false;
+      this.isPreviewingMidFrame = false;
       this.syncPlayPauseButton();
     }
   }
 
   public onTechniqueChanged(): void {
+    this.selectedKeyframeIndex = 0;
+    this.isPreviewingMidFrame = false;
     if (this.isOpen) {
-      this.attachGizmo();
+      this.selectKeyframe(0);
       this.setStatus(`Editing ${this.options.getActiveTechnique().name}`);
     }
+  }
+
+  public onAnimationTick(elapsedSeconds: number): void {
+    if (!this.isOpen || this.isPaused) return;
+    const pose = this.options.getActivePose();
+    const timeline = buildSceneTimeline(pose);
+    if (timeline.totalDuration <= 0) return;
+
+    const sample = sampleTimeline(timeline, elapsedSeconds);
+    const timeInCycle = sample ? sample.timeInCycle : 0;
+    this.scrubberInput.value = timeInCycle.toFixed(2);
+    this.timeLabelEl.textContent = `${timeInCycle.toFixed(2)}s`;
+
+    const playingIdx = sample ? sample.activeKeyframeIndex : 0;
+    this.keyframeButtons.forEach((btn, idx) => {
+      btn.classList.toggle('playing', idx === playingIdx);
+    });
+  }
+
+  private getKeyframeLabel(kf: AnimationKeyframeData, index: number): string {
+    const trimmed = kf.name?.trim();
+    return trimmed ? `${index + 1}. ${trimmed}` : `${index + 1}. Frame ${index + 1}`;
+  }
+
+  private ensureMutableAnimationPose(): {
+    pose: ScenePoseData;
+    keyframes: AnimationKeyframeData[];
+  } {
+    const pose = clonePoseData(this.options.getActivePose());
+    const keyframes = clonePoseData(getPoseKeyframes(pose));
+    if (!pose.animation) {
+      pose.animation = { keyframes, loop: true };
+    } else {
+      pose.animation.keyframes = keyframes;
+    }
+    return { pose, keyframes };
+  }
+
+  private commitAnimationPose(
+    pose: ScenePoseData,
+    nextKeyframeIndex: number,
+  ): void {
+    const technique = this.options.getActiveTechnique();
+    const keyframes = pose.animation?.keyframes;
+    if (keyframes && keyframes.length > 0) {
+      pose.red = clonePoseData(keyframes[0].red);
+      pose.blue = clonePoseData(keyframes[0].blue);
+      if (keyframes.length === 1 && !technique.defaultPose.animation) {
+        delete pose.animation;
+      }
+    }
+
+    const totalFrames = getPoseKeyframes(pose).length;
+    this.selectedKeyframeIndex = Math.max(
+      0,
+      Math.min(nextKeyframeIndex, totalFrames - 1),
+    );
+    saveLocalPose(technique.id, pose);
+    this.options.onPoseChanged(pose);
+  }
+
+  private selectKeyframe(index: number): void {
+    const pose = this.options.getActivePose();
+    const timeline = buildSceneTimeline(pose);
+    const clamped = Math.max(0, Math.min(index, timeline.keyframes.length - 1));
+
+    this.isPaused = true;
+    this.isPreviewingMidFrame = false;
+    this.selectedKeyframeIndex = clamped;
+
+    applyKeyframePose(this.options.context, pose, clamped, false);
+    this.options.onSeekAnimationTime(timeline.keyframeTimes[clamped] ?? 0);
+
+    this.syncPlayPauseButton();
+    this.refreshAnimationUI();
+    this.attachGizmo();
+
+    const kf = timeline.keyframes[clamped];
+    const label = kf?.name?.trim() || `Frame ${clamped + 1}`;
+    this.setStatus(`Editing keyframe ${clamped + 1}: ${label}`);
+  }
+
+  private addKeyframe(): void {
+    const previousSnapshot = this.captureSnapshot();
+    const { pose, keyframes } = this.ensureMutableAnimationPose();
+    const extracted = extractScenePose(this.options.context, false);
+    const insertIndex =
+      Math.max(0, Math.min(this.selectedKeyframeIndex, keyframes.length - 1)) + 1;
+
+    const newKf: AnimationKeyframeData = {
+      name: `Frame ${keyframes.length + 1}`,
+      duration: 0.8,
+      hold: 0,
+      red: extracted.red,
+      blue: extracted.blue,
+    };
+
+    keyframes.splice(insertIndex, 0, newKf);
+    this.commitAnimationPose(pose, insertIndex);
+    this.pushUndoState(this.options.getActiveTechnique().id, previousSnapshot);
+    this.selectKeyframe(insertIndex);
+    this.setStatus(`Added keyframe ${insertIndex + 1} — pose the dummies for this frame.`);
+  }
+
+  private moveKeyframe(delta: -1 | 1): void {
+    const pose = this.options.getActivePose();
+    const currentKeyframes = getPoseKeyframes(pose);
+    if (currentKeyframes.length <= 1) return;
+
+    const from = this.selectedKeyframeIndex;
+    const to = from + delta;
+    if (to < 0 || to >= currentKeyframes.length) return;
+
+    const previousSnapshot = this.captureSnapshot();
+    const next = this.ensureMutableAnimationPose();
+    const [moved] = next.keyframes.splice(from, 1);
+    next.keyframes.splice(to, 0, moved);
+
+    this.commitAnimationPose(next.pose, to);
+    this.pushUndoState(this.options.getActiveTechnique().id, previousSnapshot);
+    this.selectKeyframe(to);
+    this.setStatus(`Moved keyframe to position ${to + 1}.`);
+  }
+
+  private deleteSelectedKeyframe(): void {
+    const currentPose = this.options.getActivePose();
+    const currentKeyframes = getPoseKeyframes(currentPose);
+    if (currentKeyframes.length <= 1) return;
+
+    const previousSnapshot = this.captureSnapshot();
+    const { pose, keyframes } = this.ensureMutableAnimationPose();
+    const removedIdx = Math.max(
+      0,
+      Math.min(this.selectedKeyframeIndex, keyframes.length - 1),
+    );
+    keyframes.splice(removedIdx, 1);
+
+    const nextIdx = Math.min(removedIdx, keyframes.length - 1);
+    this.commitAnimationPose(pose, nextIdx);
+    this.pushUndoState(this.options.getActiveTechnique().id, previousSnapshot);
+    this.selectKeyframe(nextIdx);
+    this.setStatus(`Deleted keyframe ${removedIdx + 1}.`);
+  }
+
+  private applyKeyframeFieldInputs(pushUndo: boolean): void {
+    const currentPose = this.options.getActivePose();
+    const currentKeyframes = getPoseKeyframes(currentPose);
+    if (currentKeyframes.length <= 1) return;
+
+    const { pose, keyframes } = this.ensureMutableAnimationPose();
+    const idx = Math.max(0, Math.min(this.selectedKeyframeIndex, keyframes.length - 1));
+    const kf = keyframes[idx];
+
+    const nameVal = this.kfNameInput.value;
+    kf.name = nameVal;
+
+    const rawDuration = Number(this.kfDurationInput.value);
+    if (Number.isFinite(rawDuration) && rawDuration >= 0) {
+      kf.duration = Math.round(rawDuration * 1000) / 1000;
+    }
+
+    const rawHold = Number(this.kfHoldInput.value);
+    if (Number.isFinite(rawHold) && rawHold >= 0) {
+      kf.hold = Math.round(rawHold * 1000) / 1000;
+    }
+
+    this.commitAnimationPose(pose, idx);
+
+    if (pushUndo) {
+      if (
+        this.fieldFocusSnapshot &&
+        !this.posesEqual(this.fieldFocusSnapshot.pose, pose)
+      ) {
+        this.pushUndoState(
+          this.options.getActiveTechnique().id,
+          this.fieldFocusSnapshot,
+        );
+      }
+      this.fieldFocusSnapshot = this.captureSnapshot();
+    }
+
+    this.refreshAnimationUI(true);
+  }
+
+  private toggleLoopSetting(): void {
+    const previousSnapshot = this.captureSnapshot();
+    const { pose } = this.ensureMutableAnimationPose();
+    pose.animation!.loop = this.animLoopCheckbox.checked;
+    this.commitAnimationPose(pose, this.selectedKeyframeIndex);
+    if (!this.posesEqual(previousSnapshot.pose, pose)) {
+      this.pushUndoState(this.options.getActiveTechnique().id, previousSnapshot);
+    }
+    this.refreshAnimationUI();
+  }
+
+  private scrubToTime(timeSeconds: number): void {
+    const pose = this.options.getActivePose();
+    const timeline = buildSceneTimeline(pose);
+    if (timeline.totalDuration <= 0) return;
+
+    const clamped = Math.max(0, Math.min(timeSeconds, timeline.totalDuration));
+    this.isPaused = true;
+    this.isPreviewingMidFrame = true;
+    this.transformControls.detach();
+    this.gizmoHelper.visible = false;
+    this.syncPlayPauseButton();
+
+    this.options.onPreviewAtTime(clamped);
+
+    const sample = sampleTimeline(timeline, clamped);
+    const activeIdx = sample ? sample.activeKeyframeIndex : 0;
+    this.timeLabelEl.textContent = `${clamped.toFixed(2)}s`;
+    this.keyframeButtons.forEach((btn, idx) => {
+      btn.classList.remove('active');
+      btn.classList.toggle('playing', idx === activeIdx);
+    });
+    this.kfDetailsEl.classList.add('hidden');
+    this.setStatus(
+      `Previewing ${clamped.toFixed(2)}s — click a keyframe to edit, or + Add to capture.`,
+    );
+  }
+
+  private togglePlayPause(): void {
+    const pose = this.options.getActivePose();
+    const timeline = buildSceneTimeline(pose);
+
+    if (this.isPaused) {
+      if (timeline.keyframes.length <= 1 || timeline.totalDuration <= 0) {
+        this.setStatus('Add at least 2 keyframes (with duration > 0) to play.');
+        return;
+      }
+
+      this.isPaused = false;
+      this.isPreviewingMidFrame = false;
+      this.transformControls.detach();
+      this.gizmoHelper.visible = false;
+
+      if (
+        !timeline.loop &&
+        this.options.getAnimationTime() >= timeline.totalDuration - 0.001
+      ) {
+        this.options.onSeekAnimationTime(0);
+      }
+
+      this.syncPlayPauseButton();
+      this.refreshAnimationUI();
+      this.setStatus('Playing animation...');
+    } else {
+      this.isPaused = true;
+      this.isPreviewingMidFrame = true;
+      this.transformControls.detach();
+      this.gizmoHelper.visible = false;
+      this.syncPlayPauseButton();
+      this.refreshAnimationUI();
+      const t = Number(this.scrubberInput.value) || 0;
+      this.setStatus(
+        `Paused at ${t.toFixed(2)}s — click a keyframe to edit, or + Add to capture.`,
+      );
+    }
+  }
+
+  private refreshAnimationUI(skipFieldOverwrite = false): void {
+    const pose = this.options.getActivePose();
+    const timeline = buildSceneTimeline(pose);
+    const keyframes = timeline.keyframes;
+    const isAnimated = keyframes.length > 1;
+
+    this.selectedKeyframeIndex = Math.max(
+      0,
+      Math.min(this.selectedKeyframeIndex, keyframes.length - 1),
+    );
+
+    this.animSummaryEl.textContent = isAnimated
+      ? `${keyframes.length} frames · ${timeline.totalDuration.toFixed(2)}s`
+      : 'Static';
+
+    this.keyframesEl.replaceChildren();
+    this.keyframeButtons = keyframes.map((kf, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'editor-kf-pill';
+      if (!this.isPreviewingMidFrame && this.isPaused && idx === this.selectedKeyframeIndex) {
+        btn.classList.add('active');
+      }
+      btn.textContent = this.getKeyframeLabel(kf, idx);
+      btn.addEventListener('click', () => this.selectKeyframe(idx));
+      this.keyframesEl.appendChild(btn);
+      return btn;
+    });
+
+    this.kfMovePrevBtn.disabled = !isAnimated || this.selectedKeyframeIndex === 0;
+    this.kfMoveNextBtn.disabled =
+      !isAnimated || this.selectedKeyframeIndex >= keyframes.length - 1;
+    this.kfDeleteBtn.disabled = !isAnimated;
+
+    this.animLoopWrapEl.classList.toggle('hidden', !isAnimated);
+    this.animLoopCheckbox.checked = timeline.loop;
+
+    this.scrubberRowEl.classList.toggle(
+      'hidden',
+      !isAnimated || timeline.totalDuration <= 0,
+    );
+    if (isAnimated && timeline.totalDuration > 0) {
+      this.scrubberInput.max = timeline.totalDuration.toFixed(2);
+      const currentT = Math.max(
+        0,
+        Math.min(
+          timeline.loop
+            ? this.options.getAnimationTime() % timeline.totalDuration
+            : this.options.getAnimationTime(),
+          timeline.totalDuration,
+        ),
+      );
+      this.scrubberInput.value = currentT.toFixed(2);
+      this.timeLabelEl.textContent = `${currentT.toFixed(2)}s`;
+    }
+
+    const showDetails = isAnimated && this.isPaused && !this.isPreviewingMidFrame;
+    this.kfDetailsEl.classList.toggle('hidden', !showDetails);
+    if (showDetails && !skipFieldOverwrite) {
+      const selectedKf = keyframes[this.selectedKeyframeIndex];
+      this.kfNameInput.value =
+        selectedKf.name ?? `Frame ${this.selectedKeyframeIndex + 1}`;
+      this.kfDurationInput.value = String(selectedKf.duration ?? 0.6);
+      this.kfHoldInput.value = String(selectedKf.hold ?? 0);
+    }
+
+    this.playPauseBtn.disabled = !isAnimated;
   }
 
   private setMode(mode: 'translate' | 'rotate'): void {
@@ -418,7 +830,7 @@ export class SceneEditor {
   }
 
   private syncPlayPauseButton(): void {
-    this.playPauseBtn.textContent = this.isPaused ? '▶ Resume Anim' : '⏸ Pause Anim';
+    this.playPauseBtn.textContent = this.isPaused ? '▶ Play Anim' : '⏸ Pause Anim';
   }
 
   private getSelectedRig(): DummyRig {
@@ -471,7 +883,13 @@ export class SceneEditor {
   }
 
   private attachGizmo(): void {
-    if (!this.isOpen) return;
+    if (!this.isOpen || !this.isPaused || this.isPreviewingMidFrame) {
+      this.transformControls.detach();
+      this.gizmoHelper.visible = false;
+      return;
+    }
+
+    this.gizmoHelper.visible = true;
     this.modeTranslateBtn.disabled = isAnchoredPivot(this.selectedJoint);
 
     const rig = this.getSelectedRig();
@@ -535,27 +953,28 @@ export class SceneEditor {
     );
   }
 
-  private captureCurrentPose(): ScenePoseData {
-    return extractScenePose(
-      this.options.context,
-      this.includeCameraCheckbox.checked,
-    );
+  private captureSnapshot(): UndoSnapshot {
+    return {
+      pose: clonePoseData(this.options.getActivePose()),
+      selectedKeyframeIndex: this.selectedKeyframeIndex,
+    };
   }
 
   private posesEqual(a: ScenePoseData, b: ScenePoseData): boolean {
     return (
       JSON.stringify(a.red) === JSON.stringify(b.red) &&
-      JSON.stringify(a.blue) === JSON.stringify(b.blue)
+      JSON.stringify(a.blue) === JSON.stringify(b.blue) &&
+      JSON.stringify(a.animation ?? null) === JSON.stringify(b.animation ?? null)
     );
   }
 
-  private pushUndoState(techniqueId: string, pose: ScenePoseData): void {
+  private pushUndoState(techniqueId: string, snapshot: UndoSnapshot): void {
     let stack = this.undoHistory.get(techniqueId);
     if (!stack) {
       stack = [];
       this.undoHistory.set(techniqueId, stack);
     }
-    stack.push(pose);
+    stack.push(snapshot);
     if (stack.length > SceneEditor.MAX_UNDO_STEPS) {
       stack.shift();
     }
@@ -571,25 +990,104 @@ export class SceneEditor {
       return;
     }
 
-    const previousPose = stack.pop()!;
-    applyScenePose(this.options.context, previousPose, false);
-    saveLocalPose(technique.id, previousPose);
-    this.options.onPoseChanged(previousPose);
+    const previous = stack.pop()!;
+    const keyframes = getPoseKeyframes(previous.pose);
+    this.selectedKeyframeIndex = Math.max(
+      0,
+      Math.min(previous.selectedKeyframeIndex, keyframes.length - 1),
+    );
+    this.isPaused = true;
+    this.isPreviewingMidFrame = false;
+
+    saveLocalPose(technique.id, previous.pose);
+    this.options.onPoseChanged(previous.pose);
+    applyKeyframePose(
+      this.options.context,
+      previous.pose,
+      this.selectedKeyframeIndex,
+      false,
+    );
+    const timeline = buildSceneTimeline(previous.pose);
+    this.options.onSeekAnimationTime(
+      timeline.keyframeTimes[this.selectedKeyframeIndex] ?? 0,
+    );
+
+    this.syncPlayPauseButton();
+    this.refreshAnimationUI();
     this.attachGizmo();
     this.setStatus('Undid last change.');
   }
 
   private persistCurrentPose(): ScenePoseData {
     const technique = this.options.getActiveTechnique();
-    const pose = this.captureCurrentPose();
+    const pose = clonePoseData(this.options.getActivePose());
+    const extracted = extractScenePose(
+      this.options.context,
+      this.includeCameraCheckbox.checked,
+    );
+
+    if (this.includeCameraCheckbox.checked) {
+      pose.cameraPosition = extracted.cameraPosition;
+      pose.controlsTarget = extracted.controlsTarget;
+    } else {
+      delete pose.cameraPosition;
+      delete pose.controlsTarget;
+    }
+
+    if (pose.animation && pose.animation.keyframes.length > 0) {
+      const idx = Math.max(
+        0,
+        Math.min(this.selectedKeyframeIndex, pose.animation.keyframes.length - 1),
+      );
+      const kf = pose.animation.keyframes[idx];
+      kf.red = extracted.red;
+      kf.blue = extracted.blue;
+
+      if (
+        this.selectedDummy === 'red' &&
+        (this.selectedJoint.startsWith('leftArm') ||
+          this.selectedJoint.startsWith('rightArm'))
+      ) {
+        delete kf.gripWeight;
+        delete kf.legGripT;
+      }
+
+      if (idx === 0) {
+        pose.red = clonePoseData(extracted.red);
+        pose.blue = clonePoseData(extracted.blue);
+      }
+    } else {
+      pose.red = extracted.red;
+      pose.blue = extracted.blue;
+    }
+
     saveLocalPose(technique.id, pose);
     this.options.onPoseChanged(pose);
     return pose;
   }
 
+  private savePoseForExport(): ScenePoseData {
+    if (!this.isPaused || this.isPreviewingMidFrame) {
+      const technique = this.options.getActiveTechnique();
+      const pose = clonePoseData(this.options.getActivePose());
+      if (this.includeCameraCheckbox.checked) {
+        const camPose = extractScenePose(this.options.context, true);
+        pose.cameraPosition = camPose.cameraPosition;
+        pose.controlsTarget = camPose.controlsTarget;
+      } else {
+        delete pose.cameraPosition;
+        delete pose.controlsTarget;
+      }
+      saveLocalPose(technique.id, pose);
+      this.options.onPoseChanged(pose);
+      return pose;
+    }
+    return this.persistCurrentPose();
+  }
+
   private async saveToRepo(): Promise<void> {
     const technique = this.options.getActiveTechnique();
-    const pose = this.persistCurrentPose();
+    const pose = this.savePoseForExport();
 
     try {
       const response = await fetch('/__editor/save-pose', {
@@ -603,7 +1101,6 @@ export class SceneEditor {
       }
 
       const result = (await response.json()) as { path?: string };
-      applyScenePose(this.options.context, pose, false);
       this.setStatus(`Saved to ${result.path ?? 'repo'} (ready to commit).`);
     } catch {
       this.setStatus(
@@ -623,7 +1120,7 @@ export class SceneEditor {
     json: string;
   } {
     const technique = this.options.getActiveTechnique();
-    const pose = this.persistCurrentPose();
+    const pose = this.savePoseForExport();
     return {
       sceneName: technique.name,
       sceneId: technique.id,
