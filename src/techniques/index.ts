@@ -1,5 +1,6 @@
 import { armbarTechnique } from './armbar';
 import { closedGuardTechnique } from './closedGuard';
+import { guillotineTechnique } from './guillotine';
 import { halfGuardTechnique } from './halfGuard';
 import { rearNakedChokeTechnique } from './rearNakedChoke';
 import { singleLegTakedownTechnique } from './singleLegTakedown';
@@ -27,6 +28,7 @@ export const TECHNIQUES: TechniqueDefinition[] = [
   armbarTechnique,
   triangleTechnique,
   rearNakedChokeTechnique,
+  guillotineTechnique,
   singleLegTakedownTechnique,
 ];
 
