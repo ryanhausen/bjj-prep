@@ -9,7 +9,10 @@ import {
   type TechniqueContext,
   type TechniqueDefinition,
 } from './techniques';
-import { evaluateSceneAnimation } from './techniques/animation';
+import {
+  buildSceneTimeline,
+  evaluateSceneAnimation,
+} from './techniques/animation';
 import {
   applyScenePose,
   clonePoseData,
@@ -23,6 +26,9 @@ const startScreen = document.getElementById('start-screen');
 const techniqueList = document.getElementById('technique-list');
 const sceneBar = document.getElementById('scene-bar');
 const backButton = document.getElementById('back-button');
+const scenePlayPauseButton = document.getElementById(
+  'scene-play-pause',
+) as HTMLButtonElement | null;
 const sceneTitle = document.getElementById('scene-title');
 const sceneBjjGraphLink = document.getElementById(
   'scene-bjjgraph-link',
@@ -36,6 +42,7 @@ if (
   !techniqueList ||
   !sceneBar ||
   !backButton ||
+  !scenePlayPauseButton ||
   !sceneTitle ||
   !sceneBjjGraphLink ||
   !sceneSubtitle ||
@@ -165,6 +172,10 @@ async function start(): Promise<void> {
         getAnimationTime: () => animationTime,
         onPoseChanged: (pose) => {
           activePose = pose;
+          syncScenePlayPauseButton();
+        },
+        onAnimationPausedChanged: (paused) => {
+          syncScenePlayPauseButton(paused);
         },
         onResetPose: () => {
           activePose = clonePoseData(activeTechnique.defaultPose);
@@ -182,6 +193,33 @@ async function start(): Promise<void> {
         },
       })
     : null;
+
+  function hasSceneAnimation(): boolean {
+    if (activeTechnique.update) {
+      return true;
+    }
+    const keyframes = activePose.animation?.keyframes;
+    if (!keyframes || keyframes.length <= 1) {
+      return false;
+    }
+    return buildSceneTimeline(activePose).totalDuration > 0;
+  }
+
+  function syncScenePlayPauseButton(
+    paused = editor?.getIsAnimationPaused() ?? false,
+  ): void {
+    const showButton = renderer !== null && hasSceneAnimation();
+    scenePlayPauseButton!.classList.toggle('hidden', !showButton);
+    scenePlayPauseButton!.textContent = paused ? '▶ Play' : '⏸ Pause';
+    scenePlayPauseButton!.title = paused
+      ? 'Play animation (Space)'
+      : 'Pause animation (Space)';
+    scenePlayPauseButton!.setAttribute(
+      'aria-label',
+      paused ? 'Play animation' : 'Pause animation',
+    );
+    scenePlayPauseButton!.setAttribute('aria-pressed', String(paused));
+  }
 
   function selectTechnique(technique: TechniqueDefinition, showScene: boolean): void {
     activeTechnique = technique;
@@ -222,6 +260,7 @@ async function start(): Promise<void> {
     }
 
     editor?.onTechniqueChanged();
+    syncScenePlayPauseButton();
   }
 
   function showStartScreen(): void {
@@ -279,6 +318,47 @@ async function start(): Promise<void> {
   }
 
   backButton!.addEventListener('click', showStartScreen);
+
+  scenePlayPauseButton!.addEventListener('click', () => {
+    editor?.togglePlayPause();
+    syncScenePlayPauseButton();
+  });
+
+  window.addEventListener('keydown', (event) => {
+    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+    if (event.code !== 'Space' && event.key !== ' ') {
+      return;
+    }
+    // The editor handles Space itself while open.
+    if (editor?.getIsOpen()) {
+      return;
+    }
+    if (sceneBar!.classList.contains('hidden')) {
+      return;
+    }
+    // Let focused controls keep their native Space behavior (e.g. button
+    // activation) and don't hijack typing in form fields.
+    const target = event.target as HTMLElement | null;
+    const tagName = target?.tagName;
+    if (
+      tagName === 'BUTTON' ||
+      tagName === 'INPUT' ||
+      tagName === 'SELECT' ||
+      tagName === 'TEXTAREA' ||
+      tagName === 'A' ||
+      target?.isContentEditable
+    ) {
+      return;
+    }
+    if (!hasSceneAnimation()) {
+      return;
+    }
+    event.preventDefault();
+    editor?.togglePlayPause();
+    syncScenePlayPauseButton();
+  });
 
   // Initialize default background scene
   selectTechnique(TECHNIQUES[0], false);

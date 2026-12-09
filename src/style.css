@@ -194,6 +194,25 @@ canvas {
   background: rgba(255, 255, 255, 0.16);
 }
 
+#scene-play-pause {
+  flex-shrink: 0;
+  min-width: 84px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f4f6;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+#scene-play-pause:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
 .scene-info {
   display: flex;
   flex-direction: column;

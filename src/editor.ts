@@ -107,6 +107,7 @@ export interface SceneEditorOptions {
   onResetPose: () => void;
   onSeekAnimationTime: (timeSeconds: number) => void;
   onPreviewAtTime: (timeSeconds: number) => void;
+  onAnimationPausedChanged?: (paused: boolean) => void;
 }
 
 export class SceneEditor {
@@ -423,7 +424,7 @@ export class SceneEditor {
   }
 
   public getIsAnimationPaused(): boolean {
-    return this.isOpen && this.isPaused;
+    return this.isPaused;
   }
 
   public toggle(): void {
@@ -461,7 +462,9 @@ export class SceneEditor {
 
   public onTechniqueChanged(): void {
     this.selectedKeyframeIndex = 0;
+    this.isPaused = false;
     this.isPreviewingMidFrame = false;
+    this.syncPlayPauseButton();
     if (this.isOpen) {
       this.selectKeyframe(0);
       this.setStatus(`Editing ${this.options.getActiveTechnique().name}`);
@@ -688,12 +691,15 @@ export class SceneEditor {
     );
   }
 
-  private togglePlayPause(): void {
+  public togglePlayPause(): void {
     const pose = this.options.getActivePose();
     const timeline = buildSceneTimeline(pose);
 
     if (this.isPaused) {
-      if (timeline.keyframes.length <= 1 || timeline.totalDuration <= 0) {
+      if (
+        !this.options.getActiveTechnique().update &&
+        (timeline.keyframes.length <= 1 || timeline.totalDuration <= 0)
+      ) {
         this.setStatus('Add at least 2 keyframes (with duration > 0) to play.');
         return;
       }
@@ -831,6 +837,7 @@ export class SceneEditor {
 
   private syncPlayPauseButton(): void {
     this.playPauseBtn.textContent = this.isPaused ? '▶ Play Anim' : '⏸ Pause Anim';
+    this.options.onAnimationPausedChanged?.(this.isPaused);
   }
 
   private getSelectedRig(): DummyRig {
