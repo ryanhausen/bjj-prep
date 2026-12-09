@@ -116,169 +116,177 @@ scene.add(fillLight);
 const mat = createGrayMat(6);
 scene.add(mat);
 
-// Red performs the technique onto Blue
-const redDummy = createCrashTestDummy({ color: 0xd63638 });
-scene.add(redDummy.root);
+async function start(): Promise<void> {
+  // Red performs the technique onto Blue
+  const [redDummy, blueDummy] = await Promise.all([
+    createCrashTestDummy({ color: 0xd63638 }),
+    createCrashTestDummy({ color: 0x2563eb }),
+  ]);
+  scene.add(redDummy.root);
+  scene.add(blueDummy.root);
 
-const blueDummy = createCrashTestDummy({ color: 0x2563eb });
-scene.add(blueDummy.root);
+  const techniqueContext: TechniqueContext = {
+    red: redDummy,
+    blue: blueDummy,
+    camera,
+    controls,
+  };
 
-const techniqueContext: TechniqueContext = {
-  red: redDummy,
-  blue: blueDummy,
-  camera,
-  controls,
-};
+  let activeTechnique: TechniqueDefinition = TECHNIQUES[0];
+  let activePose: ScenePoseData = activeTechnique.defaultPose;
+  let techniqueStartTime = performance.now();
+  let lastFrameTime = techniqueStartTime;
 
-let activeTechnique: TechniqueDefinition = TECHNIQUES[0];
-let activePose: ScenePoseData = activeTechnique.defaultPose;
-let techniqueStartTime = performance.now();
-let lastFrameTime = techniqueStartTime;
+  const editor = renderer
+    ? new SceneEditor({
+        scene,
+        renderer,
+        context: techniqueContext,
+        getActiveTechnique: () => activeTechnique,
+        onPoseChanged: (pose) => {
+          activePose = pose;
+        },
+        onResetPose: () => {
+          activePose = activeTechnique.defaultPose;
+          activeTechnique.setup(techniqueContext);
+        },
+      })
+    : null;
 
-const editor = renderer
-  ? new SceneEditor({
-      scene,
-      renderer,
-      context: techniqueContext,
-      getActiveTechnique: () => activeTechnique,
-      onPoseChanged: (pose) => {
-        activePose = pose;
-      },
-      onResetPose: () => {
-        activePose = activeTechnique.defaultPose;
-        activeTechnique.setup(techniqueContext);
-      },
-    })
-  : null;
+  function selectTechnique(technique: TechniqueDefinition, showScene: boolean): void {
+    activeTechnique = technique;
+    techniqueStartTime = performance.now();
 
-function selectTechnique(technique: TechniqueDefinition, showScene: boolean): void {
-  activeTechnique = technique;
-  techniqueStartTime = performance.now();
-
-  const savedPose = loadLocalPose(technique.id);
-  if (savedPose) {
-    activePose = savedPose;
-    applyScenePose(techniqueContext, savedPose);
-  } else {
-    activePose = technique.defaultPose;
-    activeTechnique.setup(techniqueContext);
-  }
-
-  sceneTitle!.textContent = technique.name;
-  if (technique.bjjGraphUrl) {
-    sceneBjjGraphLink!.href = technique.bjjGraphUrl;
-    sceneBjjGraphLink!.classList.remove('hidden');
-  } else {
-    sceneBjjGraphLink!.removeAttribute('href');
-    sceneBjjGraphLink!.classList.add('hidden');
-  }
-  sceneSubtitle!.textContent = technique.subtitle;
-
-  if (showScene) {
-    startScreen!.classList.add('hidden');
-    sceneBar!.classList.remove('hidden');
-    if (renderer) {
-      hud!.classList.remove('hidden');
+    const savedPose = loadLocalPose(technique.id);
+    if (savedPose) {
+      activePose = savedPose;
+      applyScenePose(techniqueContext, savedPose);
+    } else {
+      activePose = technique.defaultPose;
+      activeTechnique.setup(techniqueContext);
     }
+
+    sceneTitle!.textContent = technique.name;
+    if (technique.bjjGraphUrl) {
+      sceneBjjGraphLink!.href = technique.bjjGraphUrl;
+      sceneBjjGraphLink!.classList.remove('hidden');
+    } else {
+      sceneBjjGraphLink!.removeAttribute('href');
+      sceneBjjGraphLink!.classList.add('hidden');
+    }
+    sceneSubtitle!.textContent = technique.subtitle;
+
+    if (showScene) {
+      startScreen!.classList.add('hidden');
+      sceneBar!.classList.remove('hidden');
+      if (renderer) {
+        hud!.classList.remove('hidden');
+      }
+    }
+
+    editor?.onTechniqueChanged();
   }
 
-  editor?.onTechniqueChanged();
-}
-
-function showStartScreen(): void {
-  startScreen!.classList.remove('hidden');
-  sceneBar!.classList.add('hidden');
-  hud!.classList.add('hidden');
-}
-
-function createTechniqueCard(technique: TechniqueDefinition): HTMLButtonElement {
-  const card = document.createElement('button');
-  card.type = 'button';
-  card.className = 'technique-card';
-
-  const title = document.createElement('h3');
-  title.textContent = technique.name;
-
-  const subtitle = document.createElement('div');
-  subtitle.className = 'card-subtitle';
-  subtitle.textContent = technique.subtitle;
-
-  const description = document.createElement('p');
-  description.className = 'card-description';
-  description.textContent = technique.description;
-
-  card.append(title, subtitle, description);
-  card.addEventListener('click', () => selectTechnique(technique, true));
-  return card;
-}
-
-// Render start page sections and cards from modular technique registry
-for (const section of TECHNIQUE_SECTIONS) {
-  const sectionTechniques = TECHNIQUES.filter(
-    (technique) => technique.category === section.category,
-  );
-  if (sectionTechniques.length === 0) {
-    continue;
+  function showStartScreen(): void {
+    startScreen!.classList.remove('hidden');
+    sceneBar!.classList.add('hidden');
+    hud!.classList.add('hidden');
   }
 
-  const sectionEl = document.createElement('section');
-  sectionEl.className = 'technique-section';
+  function createTechniqueCard(technique: TechniqueDefinition): HTMLButtonElement {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'technique-card';
 
-  const heading = document.createElement('h2');
-  heading.className = 'technique-section-title';
-  heading.textContent = section.title;
+    const title = document.createElement('h3');
+    title.textContent = technique.name;
 
-  const grid = document.createElement('div');
-  grid.className = 'technique-grid';
+    const subtitle = document.createElement('div');
+    subtitle.className = 'card-subtitle';
+    subtitle.textContent = technique.subtitle;
 
-  for (const technique of sectionTechniques) {
-    grid.appendChild(createTechniqueCard(technique));
+    const description = document.createElement('p');
+    description.className = 'card-description';
+    description.textContent = technique.description;
+
+    card.append(title, subtitle, description);
+    card.addEventListener('click', () => selectTechnique(technique, true));
+    return card;
   }
 
-  sectionEl.append(heading, grid);
-  techniqueList.appendChild(sectionEl);
-}
-
-backButton.addEventListener('click', showStartScreen);
-
-// Initialize default background scene
-selectTechnique(TECHNIQUES[0], false);
-
-// Optional ?editor=1 query param opens the hidden editor automatically
-if (editor && new URLSearchParams(window.location.search).get('editor') === '1') {
-  editor.setOpen(true);
-}
-
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer?.setSize(window.innerWidth, window.innerHeight);
-});
-
-function animate(now: number): void {
-  if (!renderer) {
-    return;
-  }
-
-  requestAnimationFrame(animate);
-
-  const deltaSeconds = (now - lastFrameTime) / 1000;
-  const elapsedSeconds = (now - techniqueStartTime) / 1000;
-  lastFrameTime = now;
-
-  if (!editor?.getIsAnimationPaused()) {
-    activeTechnique.update?.(
-      techniqueContext,
-      elapsedSeconds,
-      deltaSeconds,
-      activePose,
+  // Render start page sections and cards from modular technique registry
+  for (const section of TECHNIQUE_SECTIONS) {
+    const sectionTechniques = TECHNIQUES.filter(
+      (technique) => technique.category === section.category,
     );
+    if (sectionTechniques.length === 0) {
+      continue;
+    }
+
+    const sectionEl = document.createElement('section');
+    sectionEl.className = 'technique-section';
+
+    const heading = document.createElement('h2');
+    heading.className = 'technique-section-title';
+    heading.textContent = section.title;
+
+    const grid = document.createElement('div');
+    grid.className = 'technique-grid';
+
+    for (const technique of sectionTechniques) {
+      grid.appendChild(createTechniqueCard(technique));
+    }
+
+    sectionEl.append(heading, grid);
+    techniqueList!.appendChild(sectionEl);
   }
 
-  controls.update();
-  renderer.render(scene, camera);
+  backButton!.addEventListener('click', showStartScreen);
+
+  // Initialize default background scene
+  selectTechnique(TECHNIQUES[0], false);
+
+  // Optional ?editor=1 query param opens the hidden editor automatically
+  if (editor && new URLSearchParams(window.location.search).get('editor') === '1') {
+    editor.setOpen(true);
+  }
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer?.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  function animate(now: number): void {
+    if (!renderer) {
+      return;
+    }
+
+    requestAnimationFrame(animate);
+
+    const deltaSeconds = (now - lastFrameTime) / 1000;
+    const elapsedSeconds = (now - techniqueStartTime) / 1000;
+    lastFrameTime = now;
+
+    if (!editor?.getIsAnimationPaused()) {
+      activeTechnique.update?.(
+        techniqueContext,
+        elapsedSeconds,
+        deltaSeconds,
+        activePose,
+      );
+    }
+
+    redDummy.sync();
+    blueDummy.sync();
+
+    controls.update();
+    renderer.render(scene, camera);
+  }
+
+  if (renderer) {
+    requestAnimationFrame(animate);
+  }
 }
 
-if (renderer) {
-  requestAnimationFrame(animate);
-}
+void start();

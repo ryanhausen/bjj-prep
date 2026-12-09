@@ -93,6 +93,8 @@ export function applyDummyPose(rig: DummyRig, pose: DummyPoseData): void {
   rig.rightLeg.upper.rotation.set(...pose.rightLeg.upper);
   rig.rightLeg.lower.rotation.set(...pose.rightLeg.lower);
   rig.rightLeg.end.rotation.set(...pose.rightLeg.end);
+
+  rig.sync();
 }
 
 export function extractScenePose(

@@ -6,14 +6,15 @@ them the different techniques they will need to recall from memory.
 # Project Summary
 
 - **Stack**: TypeScript, Vite, and Three.js (`npm run dev`, `npm run build`).
-- **Architecture**: Single-page 3D viewer (`index.html` + `src/main.ts`) with a technique selector start screen, a Three.js scene (gray mat + red/blue articulated crash-test dummies), and an interactive scene/pose editor (`src/editor.ts`).
+- **Architecture**: Single-page 3D viewer (`index.html` + `src/main.ts`) with a technique selector start screen, a Three.js scene (gray mat + red/blue Mixamo Y Bot dummies), and an interactive scene/pose editor (`src/editor.ts`).
 - **Techniques**: Defined as `TechniqueDefinition` objects in `src/techniques/` and registered in `src/techniques/index.ts`, backed by JSON pose data in `src/techniques/poses/`.
 
 # Project Layout
 
 - `index.html`, `src/style.css` — App shell, start screen, scene bar, and HUD markup/styles.
 - `src/main.ts` — Three.js scene setup, lighting, camera/orbit controls, technique switching, and render loop.
-- `src/dummy.ts` — Articulated crash-test dummy rig (`DummyRig`) builder.
+- `src/dummy.ts` — `DummyRig` builder: invisible pose proxies that drive a Mixamo Y Bot FBX skeleton, plus joint picking helpers.
+- `src/assets/y_bot.fbx` — Mixamo Y Bot model/skeleton shared by both dummies.
 - `src/mat.ts` — Gray BJJ mat mesh builder.
 - `src/editor.ts` — Interactive `SceneEditor` for posing dummies and saving/loading local poses.
 - `src/techniques/`
