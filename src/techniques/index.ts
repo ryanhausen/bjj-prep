@@ -2,6 +2,7 @@ import { armbarTechnique } from './armbar';
 import { closedGuardTechnique } from './closedGuard';
 import { halfGuardTechnique } from './halfGuard';
 import { rearNakedChokeTechnique } from './rearNakedChoke';
+import { singleLegTakedownTechnique } from './singleLegTakedown';
 import { triangleTechnique } from './triangle';
 import type { TechniqueCategory, TechniqueDefinition } from './types';
 
@@ -17,6 +18,7 @@ export const TECHNIQUE_SECTIONS: ReadonlyArray<{
 }> = [
   { category: 'guards', title: 'Guards' },
   { category: 'submissions', title: 'Submissions' },
+  { category: 'takedowns', title: 'Wrestling Takedowns' },
 ];
 
 export const TECHNIQUES: TechniqueDefinition[] = [
@@ -25,6 +27,7 @@ export const TECHNIQUES: TechniqueDefinition[] = [
   armbarTechnique,
   triangleTechnique,
   rearNakedChokeTechnique,
+  singleLegTakedownTechnique,
 ];
 
 export function getTechniqueById(id: string): TechniqueDefinition | undefined {

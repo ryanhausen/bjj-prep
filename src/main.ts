@@ -10,7 +10,12 @@ import {
   type TechniqueDefinition,
 } from './techniques';
 import {
+  buildSceneTimeline,
+  evaluateSceneAnimation,
+} from './techniques/animation';
+import {
   applyScenePose,
+  clonePoseData,
   loadLocalPose,
   type ScenePoseData,
 } from './techniques/pose';
@@ -21,6 +26,9 @@ const startScreen = document.getElementById('start-screen');
 const techniqueList = document.getElementById('technique-list');
 const sceneBar = document.getElementById('scene-bar');
 const backButton = document.getElementById('back-button');
+const scenePlayPauseButton = document.getElementById(
+  'scene-play-pause',
+) as HTMLButtonElement | null;
 const sceneTitle = document.getElementById('scene-title');
 const sceneBjjGraphLink = document.getElementById(
   'scene-bjjgraph-link',
@@ -34,6 +42,7 @@ if (
   !techniqueList ||
   !sceneBar ||
   !backButton ||
+  !scenePlayPauseButton ||
   !sceneTitle ||
   !sceneBjjGraphLink ||
   !sceneSubtitle ||
@@ -133,9 +142,25 @@ async function start(): Promise<void> {
   };
 
   let activeTechnique: TechniqueDefinition = TECHNIQUES[0];
-  let activePose: ScenePoseData = activeTechnique.defaultPose;
-  let techniqueStartTime = performance.now();
-  let lastFrameTime = techniqueStartTime;
+  let activePose: ScenePoseData = clonePoseData(activeTechnique.defaultPose);
+  let animationTime = 0;
+  let lastFrameTime = performance.now();
+
+  function applyAnimationFrame(timeSeconds: number, deltaSeconds: number): void {
+    if (activeTechnique.update) {
+      activeTechnique.update(
+        techniqueContext,
+        timeSeconds,
+        deltaSeconds,
+        activePose,
+      );
+    } else if (
+      activePose.animation &&
+      activePose.animation.keyframes.length > 1
+    ) {
+      evaluateSceneAnimation(techniqueContext, activePose, timeSeconds);
+    }
+  }
 
   const editor = renderer
     ? new SceneEditor({
@@ -143,26 +168,76 @@ async function start(): Promise<void> {
         renderer,
         context: techniqueContext,
         getActiveTechnique: () => activeTechnique,
+        getActivePose: () => activePose,
+        getAnimationTime: () => animationTime,
         onPoseChanged: (pose) => {
           activePose = pose;
+          syncScenePlayPauseButton();
+        },
+        onAnimationPausedChanged: (paused) => {
+          syncScenePlayPauseButton(paused);
         },
         onResetPose: () => {
-          activePose = activeTechnique.defaultPose;
+          activePose = clonePoseData(activeTechnique.defaultPose);
+          animationTime = 0;
           activeTechnique.setup(techniqueContext);
+        },
+        onSeekAnimationTime: (timeSeconds) => {
+          animationTime = timeSeconds;
+        },
+        onPreviewAtTime: (timeSeconds) => {
+          animationTime = timeSeconds;
+          applyAnimationFrame(animationTime, 0);
+          redDummy.sync();
+          blueDummy.sync();
         },
       })
     : null;
 
+  function hasSceneAnimation(): boolean {
+    if (activeTechnique.update) {
+      return true;
+    }
+    const keyframes = activePose.animation?.keyframes;
+    if (!keyframes || keyframes.length <= 1) {
+      return false;
+    }
+    return buildSceneTimeline(activePose).totalDuration > 0;
+  }
+
+  function syncScenePlayPauseButton(
+    paused = editor?.getIsAnimationPaused() ?? false,
+  ): void {
+    const showButton = renderer !== null && hasSceneAnimation();
+    scenePlayPauseButton!.classList.toggle('hidden', !showButton);
+    scenePlayPauseButton!.textContent = paused ? '▶ Play' : '⏸ Pause';
+    scenePlayPauseButton!.title = paused
+      ? 'Play animation (Space)'
+      : 'Pause animation (Space)';
+    scenePlayPauseButton!.setAttribute(
+      'aria-label',
+      paused ? 'Play animation' : 'Pause animation',
+    );
+    scenePlayPauseButton!.setAttribute('aria-pressed', String(paused));
+  }
+
   function selectTechnique(technique: TechniqueDefinition, showScene: boolean): void {
     activeTechnique = technique;
-    techniqueStartTime = performance.now();
+    animationTime = 0;
 
     const savedPose = loadLocalPose(technique.id);
     if (savedPose) {
+      if (!savedPose.animation && technique.defaultPose.animation) {
+        savedPose.animation = clonePoseData(technique.defaultPose.animation);
+        if (savedPose.animation.keyframes.length > 0) {
+          savedPose.animation.keyframes[0].red = clonePoseData(savedPose.red);
+          savedPose.animation.keyframes[0].blue = clonePoseData(savedPose.blue);
+        }
+      }
       activePose = savedPose;
       applyScenePose(techniqueContext, savedPose);
     } else {
-      activePose = technique.defaultPose;
+      activePose = clonePoseData(technique.defaultPose);
       activeTechnique.setup(techniqueContext);
     }
 
@@ -185,6 +260,7 @@ async function start(): Promise<void> {
     }
 
     editor?.onTechniqueChanged();
+    syncScenePlayPauseButton();
   }
 
   function showStartScreen(): void {
@@ -243,6 +319,47 @@ async function start(): Promise<void> {
 
   backButton!.addEventListener('click', showStartScreen);
 
+  scenePlayPauseButton!.addEventListener('click', () => {
+    editor?.togglePlayPause();
+    syncScenePlayPauseButton();
+  });
+
+  window.addEventListener('keydown', (event) => {
+    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+    if (event.code !== 'Space' && event.key !== ' ') {
+      return;
+    }
+    // The editor handles Space itself while open.
+    if (editor?.getIsOpen()) {
+      return;
+    }
+    if (sceneBar!.classList.contains('hidden')) {
+      return;
+    }
+    // Let focused controls keep their native Space behavior (e.g. button
+    // activation) and don't hijack typing in form fields.
+    const target = event.target as HTMLElement | null;
+    const tagName = target?.tagName;
+    if (
+      tagName === 'BUTTON' ||
+      tagName === 'INPUT' ||
+      tagName === 'SELECT' ||
+      tagName === 'TEXTAREA' ||
+      tagName === 'A' ||
+      target?.isContentEditable
+    ) {
+      return;
+    }
+    if (!hasSceneAnimation()) {
+      return;
+    }
+    event.preventDefault();
+    editor?.togglePlayPause();
+    syncScenePlayPauseButton();
+  });
+
   // Initialize default background scene
   selectTechnique(TECHNIQUES[0], false);
 
@@ -265,16 +382,13 @@ async function start(): Promise<void> {
     requestAnimationFrame(animate);
 
     const deltaSeconds = (now - lastFrameTime) / 1000;
-    const elapsedSeconds = (now - techniqueStartTime) / 1000;
     lastFrameTime = now;
 
     if (!editor?.getIsAnimationPaused()) {
-      activeTechnique.update?.(
-        techniqueContext,
-        elapsedSeconds,
-        deltaSeconds,
-        activePose,
-      );
+      const clampedDelta = THREE.MathUtils.clamp(deltaSeconds, 0, 0.05);
+      animationTime += clampedDelta;
+      applyAnimationFrame(animationTime, clampedDelta);
+      editor?.onAnimationTick(animationTime);
     }
 
     redDummy.sync();

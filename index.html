@@ -25,6 +25,16 @@
 
     <div id="scene-bar" class="hidden">
       <button id="back-button" type="button">← Techniques</button>
+      <button
+        id="scene-play-pause"
+        type="button"
+        class="hidden"
+        title="Pause animation (Space)"
+        aria-label="Pause animation"
+        aria-pressed="false"
+      >
+        ⏸ Pause
+      </button>
       <div class="scene-info">
         <div class="scene-title-row">
           <span id="scene-title"></span>
@@ -50,6 +60,60 @@
         <button id="editor-close" type="button" title="Close editor">×</button>
       </div>
 
+      <div class="editor-section">
+        <div class="editor-section-header">
+          <span>Animation Keyframes</span>
+          <span id="editor-anim-summary" class="editor-badge">Static</span>
+        </div>
+
+        <div id="editor-keyframes" class="editor-keyframes"></div>
+
+        <div class="editor-btn-group">
+          <button id="editor-kf-add" type="button" title="Add keyframe after current">
+            + Add
+          </button>
+          <button id="editor-kf-move-prev" type="button" title="Move keyframe earlier">
+            ◀
+          </button>
+          <button id="editor-kf-move-next" type="button" title="Move keyframe later">
+            ▶
+          </button>
+          <button id="editor-kf-delete" class="danger" type="button" title="Delete selected keyframe">
+            ✕ Del
+          </button>
+        </div>
+
+        <div id="editor-kf-details" class="editor-kf-details hidden">
+          <div class="editor-kf-field editor-kf-field-name">
+            <label for="editor-kf-name">Label</label>
+            <input id="editor-kf-name" type="text" placeholder="Keyframe name" />
+          </div>
+          <div class="editor-kf-field">
+            <label for="editor-kf-duration">Move (s)</label>
+            <input id="editor-kf-duration" type="number" min="0" step="0.05" />
+          </div>
+          <div class="editor-kf-field">
+            <label for="editor-kf-hold">Hold (s)</label>
+            <input id="editor-kf-hold" type="number" min="0" step="0.05" />
+          </div>
+        </div>
+
+        <div class="editor-playback-row">
+          <button id="editor-play-pause" type="button" title="Shortcut: Space">
+            ▶ Play Anim
+          </button>
+          <label id="editor-anim-loop-wrap" class="editor-checkbox editor-loop-toggle hidden">
+            <input id="editor-anim-loop" type="checkbox" checked />
+            <span>Loop</span>
+          </label>
+        </div>
+
+        <div id="editor-scrubber-row" class="editor-scrubber-row hidden">
+          <input id="editor-scrubber" type="range" min="0" max="1" step="0.01" value="0" />
+          <span id="editor-time-label" class="editor-time-label">0.00s</span>
+        </div>
+      </div>
+
       <div class="editor-row">
         <label for="editor-dummy">Humanoid</label>
         <select id="editor-dummy">
@@ -70,10 +134,6 @@
         <button id="editor-mode-rotate" type="button" title="Shortcut: R">
           Rotate (R)
         </button>
-      </div>
-
-      <div class="editor-btn-group">
-        <button id="editor-play-pause" type="button">▶ Resume Anim</button>
       </div>
 
       <label class="editor-checkbox">

@@ -3,7 +3,7 @@ import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js
 import type { DummyRig } from '../dummy';
 import type { ScenePoseData } from './pose';
 
-export type TechniqueCategory = 'guards' | 'submissions';
+export type TechniqueCategory = 'guards' | 'submissions' | 'takedowns';
 
 export interface TechniqueContext {
   red: DummyRig;
