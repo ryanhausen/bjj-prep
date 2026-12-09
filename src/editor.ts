@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
-import type { DummyRig } from './dummy';
+import {
+  pickJointFromHit,
+  type DummyJointName,
+  type DummyRig,
+} from './dummy';
 import { aimJointAtWorldTarget, solveTwoBoneIK } from './ik';
 import {
   applyScenePose,
@@ -11,23 +15,7 @@ import {
 } from './techniques/pose';
 import type { TechniqueContext, TechniqueDefinition } from './techniques/types';
 
-export type JointKey =
-  | 'root'
-  | 'pelvis'
-  | 'torso'
-  | 'head'
-  | 'leftArm.upper'
-  | 'leftArm.lower'
-  | 'leftArm.end'
-  | 'rightArm.upper'
-  | 'rightArm.lower'
-  | 'rightArm.end'
-  | 'leftLeg.upper'
-  | 'leftLeg.lower'
-  | 'leftLeg.end'
-  | 'rightLeg.upper'
-  | 'rightLeg.lower'
-  | 'rightLeg.end';
+export type JointKey = 'root' | DummyJointName;
 
 const JOINT_LABELS: Record<JointKey, string> = {
   root: 'Whole Body (Root)',
@@ -99,16 +87,6 @@ function getJointObject(rig: DummyRig, key: JointKey): THREE.Object3D {
   }
 }
 
-function buildJointLookup(
-  rig: DummyRig,
-): Map<THREE.Object3D, JointKey> {
-  const map = new Map<THREE.Object3D, JointKey>();
-  (Object.keys(JOINT_LABELS) as JointKey[]).forEach((key) => {
-    map.set(getJointObject(rig, key), key);
-  });
-  return map;
-}
-
 export interface SceneEditorOptions {
   scene: THREE.Scene;
   renderer: THREE.WebGLRenderer;
@@ -143,8 +121,6 @@ export class SceneEditor {
   private readonly gizmoHelper: THREE.Object3D;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointer = new THREE.Vector2();
-  private readonly redLookup: Map<THREE.Object3D, JointKey>;
-  private readonly blueLookup: Map<THREE.Object3D, JointKey>;
 
   private static readonly MAX_UNDO_STEPS = 50;
 
@@ -174,9 +150,6 @@ export class SceneEditor {
     this.submitEmailBtn = this.requireEl('editor-submit-email') as HTMLButtonElement;
     this.resetBtn = this.requireEl('editor-reset') as HTMLButtonElement;
     this.statusEl = this.requireEl('editor-status');
-
-    this.redLookup = buildJointLookup(options.context.red);
-    this.blueLookup = buildJointLookup(options.context.blue);
 
     // Populate joint dropdown
     for (const [key, label] of Object.entries(JOINT_LABELS)) {
@@ -526,22 +499,28 @@ export class SceneEditor {
 
     if (hits.length === 0) return;
 
-    const hitObject = hits[0].object;
-    let current: THREE.Object3D | null = hitObject;
+    const hit = hits[0];
+    let rig: DummyRig | null = null;
+    let current: THREE.Object3D | null = hit.object;
 
     while (current) {
-      const redKey = this.redLookup.get(current);
-      if (redKey) {
-        this.selectTarget('red', redKey);
-        return;
-      }
-      const blueKey = this.blueLookup.get(current);
-      if (blueKey) {
-        this.selectTarget('blue', blueKey);
-        return;
+      const found = current.userData.bjjRig as DummyRig | undefined;
+      if (found) {
+        rig = found;
+        break;
       }
       current = current.parent;
     }
+
+    if (!rig) return;
+
+    const joint = pickJointFromHit(rig, hit);
+    if (!joint) return;
+
+    this.selectTarget(
+      rig === this.options.context.red ? 'red' : 'blue',
+      joint,
+    );
   }
 
   private selectTarget(dummy: 'red' | 'blue', joint: JointKey): void {
