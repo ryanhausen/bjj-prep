@@ -1,4 +1,4 @@
-import type { DummyRig } from '../dummy';
+import { HAND_MAX_ROTATION, type DummyRig } from '../dummy';
 import type { TechniqueContext } from './types';
 
 export type Vec3Tuple = [number, number, number];
@@ -20,6 +20,9 @@ export interface DummyPoseData {
   rightArm: LimbPoseData;
   leftLeg: LimbPoseData;
   rightLeg: LimbPoseData;
+  /** Normalized hand curl (0 = open, 1 = closed fist). */
+  leftHandGrip?: number;
+  rightHandGrip?: number;
 }
 
 export interface AnimationKeyframeData {
@@ -60,7 +63,7 @@ function toTuple(v: { x: number; y: number; z: number }): Vec3Tuple {
 }
 
 export function extractDummyPose(rig: DummyRig): DummyPoseData {
-  return {
+  const data: DummyPoseData = {
     rootPosition: toTuple(rig.root.position),
     rootRotation: toTuple(rig.root.rotation),
     pelvisPosition: toTuple(rig.pelvis.position),
@@ -88,6 +91,17 @@ export function extractDummyPose(rig: DummyRig): DummyPoseData {
       end: toTuple(rig.rightLeg.end.rotation),
     },
   };
+
+  const leftHandGrip = round4(
+    Math.max(0, Math.min(1, rig.leftHand.rotation.x / HAND_MAX_ROTATION)),
+  );
+  const rightHandGrip = round4(
+    Math.max(0, Math.min(1, rig.rightHand.rotation.x / HAND_MAX_ROTATION)),
+  );
+  if (leftHandGrip > 0) data.leftHandGrip = leftHandGrip;
+  if (rightHandGrip > 0) data.rightHandGrip = rightHandGrip;
+
+  return data;
 }
 
 export function applyDummyPose(rig: DummyRig, pose: DummyPoseData): void {
@@ -113,6 +127,9 @@ export function applyDummyPose(rig: DummyRig, pose: DummyPoseData): void {
   rig.rightLeg.upper.rotation.set(...pose.rightLeg.upper);
   rig.rightLeg.lower.rotation.set(...pose.rightLeg.lower);
   rig.rightLeg.end.rotation.set(...pose.rightLeg.end);
+
+  rig.leftHand.rotation.set((pose.leftHandGrip ?? 0) * HAND_MAX_ROTATION, 0, 0);
+  rig.rightHand.rotation.set((pose.rightHandGrip ?? 0) * HAND_MAX_ROTATION, 0, 0);
 
   rig.sync();
 }

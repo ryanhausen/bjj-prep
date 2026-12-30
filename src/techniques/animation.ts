@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { DummyRig, LimbRig } from '../dummy';
+import { HAND_MAX_ROTATION, type DummyRig, type LimbRig } from '../dummy';
 import { solveTwoBoneIK } from '../ik';
 import {
   applyDummyPose,
@@ -105,6 +105,11 @@ function interpolateDummy(
   interpolateLimb(rig.rightArm, a.rightArm, b.rightArm, t);
   interpolateLimb(rig.leftLeg, a.leftLeg, b.leftLeg, t);
   interpolateLimb(rig.rightLeg, a.rightLeg, b.rightLeg, t);
+
+  const leftGrip = THREE.MathUtils.lerp(a.leftHandGrip ?? 0, b.leftHandGrip ?? 0, t);
+  const rightGrip = THREE.MathUtils.lerp(a.rightHandGrip ?? 0, b.rightHandGrip ?? 0, t);
+  rig.leftHand.rotation.set(leftGrip * HAND_MAX_ROTATION, 0, 0);
+  rig.rightHand.rotation.set(rightGrip * HAND_MAX_ROTATION, 0, 0);
 }
 
 export function enforceMatClearance(rig: DummyRig): void {

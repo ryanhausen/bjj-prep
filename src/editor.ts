@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import {
+  HAND_MAX_ROTATION,
   pickJointFromHit,
   type DummyJointName,
   type DummyRig,
@@ -29,9 +30,11 @@ const JOINT_LABELS: Record<JointKey, string> = {
   'leftArm.upper': 'Left Shoulder',
   'leftArm.lower': 'Left Elbow',
   'leftArm.end': 'Left Wrist',
+  leftHand: 'Left Hand (Open / Close)',
   'rightArm.upper': 'Right Shoulder',
   'rightArm.lower': 'Right Elbow',
   'rightArm.end': 'Right Wrist',
+  rightHand: 'Right Hand (Open / Close)',
   'leftLeg.upper': 'Left Hip / Thigh',
   'leftLeg.lower': 'Left Knee / Shin',
   'leftLeg.end': 'Left Ankle / Foot',
@@ -40,13 +43,18 @@ const JOINT_LABELS: Record<JointKey, string> = {
   'rightLeg.end': 'Right Ankle / Foot',
 };
 
+function isHandGripJoint(key: JointKey): boolean {
+  return key === 'leftHand' || key === 'rightHand';
+}
+
 function isAnchoredPivot(key: JointKey): boolean {
   return (
     key === 'torso' ||
     key === 'leftArm.upper' ||
     key === 'rightArm.upper' ||
     key === 'leftLeg.upper' ||
-    key === 'rightLeg.upper'
+    key === 'rightLeg.upper' ||
+    isHandGripJoint(key)
   );
 }
 
@@ -70,12 +78,16 @@ function getJointObject(rig: DummyRig, key: JointKey): THREE.Object3D {
       return rig.leftArm.lower;
     case 'leftArm.end':
       return rig.leftArm.end;
+    case 'leftHand':
+      return rig.leftHand;
     case 'rightArm.upper':
       return rig.rightArm.upper;
     case 'rightArm.lower':
       return rig.rightArm.lower;
     case 'rightArm.end':
       return rig.rightArm.end;
+    case 'rightHand':
+      return rig.rightHand;
     case 'leftLeg.upper':
       return rig.leftLeg.upper;
     case 'leftLeg.lower':
@@ -236,7 +248,14 @@ export class SceneEditor {
     });
 
     this.transformControls.addEventListener('objectChange', () => {
-      if (this.mode === 'translate' && isIkMoveJoint(this.selectedJoint)) {
+      if (isHandGripJoint(this.selectedJoint)) {
+        const target = getJointObject(this.getSelectedRig(), this.selectedJoint);
+        target.rotation.set(
+          THREE.MathUtils.clamp(target.rotation.x, 0, HAND_MAX_ROTATION),
+          0,
+          0,
+        );
+      } else if (this.mode === 'translate' && isIkMoveJoint(this.selectedJoint)) {
         this.applyIkForSelectedJoint();
       }
       this.persistCurrentPose();
@@ -900,6 +919,12 @@ export class SceneEditor {
     this.modeTranslateBtn.disabled = isAnchoredPivot(this.selectedJoint);
 
     const rig = this.getSelectedRig();
+    const isHand = isHandGripJoint(this.selectedJoint);
+    this.transformControls.setSpace(isHand ? 'local' : 'world');
+    this.transformControls.showX = true;
+    this.transformControls.showY = !isHand;
+    this.transformControls.showZ = !isHand;
+
     if (this.mode === 'translate' && isIkMoveJoint(this.selectedJoint)) {
       this.syncIkTargetToSelectedJoint();
       this.transformControls.attach(this.ikTarget);

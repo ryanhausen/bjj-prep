@@ -22,15 +22,20 @@ export type DummyJointName =
   | 'leftArm.upper'
   | 'leftArm.lower'
   | 'leftArm.end'
+  | 'leftHand'
   | 'rightArm.upper'
   | 'rightArm.lower'
   | 'rightArm.end'
+  | 'rightHand'
   | 'leftLeg.upper'
   | 'leftLeg.lower'
   | 'leftLeg.end'
   | 'rightLeg.upper'
   | 'rightLeg.lower'
   | 'rightLeg.end';
+
+/** Proxy rotation angle (radians) representing a fully closed fist. */
+export const HAND_MAX_ROTATION = Math.PI / 2;
 
 export interface DummyRig {
   root: THREE.Group;
@@ -39,6 +44,8 @@ export interface DummyRig {
   head: THREE.Group;
   leftArm: LimbRig;
   rightArm: LimbRig;
+  leftHand: THREE.Group;
+  rightHand: THREE.Group;
   leftLeg: LimbRig;
   rightLeg: LimbRig;
   /** Copies the current proxy-joint rotations onto the FBX skeleton. */
@@ -48,7 +55,9 @@ export interface DummyRig {
   pickJointFromSkin(mesh: THREE.SkinnedMesh, faceIndex: number): DummyJointName | null;
 }
 
-export const DUMMY_JOINT_NAMES: ReadonlyArray<DummyJointName> = [
+type BodyJointName = Exclude<DummyJointName, 'leftHand' | 'rightHand'>;
+
+const BODY_JOINT_NAMES: ReadonlyArray<BodyJointName> = [
   'pelvis',
   'torso',
   'head',
@@ -66,8 +75,14 @@ export const DUMMY_JOINT_NAMES: ReadonlyArray<DummyJointName> = [
   'rightLeg.end',
 ];
 
-// Mixamo Y Bot skeleton bones that back each poseable joint.
-const JOINT_BONE_NAMES: Record<DummyJointName, string> = {
+export const DUMMY_JOINT_NAMES: ReadonlyArray<DummyJointName> = [
+  ...BODY_JOINT_NAMES,
+  'leftHand',
+  'rightHand',
+];
+
+// Mixamo Y Bot skeleton bones that back each poseable body joint.
+const JOINT_BONE_NAMES: Record<BodyJointName, string> = {
   pelvis: 'mixamorigHips',
   torso: 'mixamorigSpine',
   head: 'mixamorigHead',
@@ -86,7 +101,7 @@ const JOINT_BONE_NAMES: Record<DummyJointName, string> = {
 };
 
 // Far end of each joint, used to pick a joint from a raycast hit.
-const JOINT_TIP_BONE_NAMES: Record<DummyJointName, string> = {
+const JOINT_TIP_BONE_NAMES: Record<BodyJointName, string> = {
   pelvis: 'mixamorigSpine',
   torso: 'mixamorigSpine2',
   head: 'mixamorigHeadTop_End',
@@ -122,10 +137,71 @@ interface JointMapping {
   neutral: THREE.Quaternion;
 }
 
+interface FingerBonePose {
+  bone: THREE.Bone;
+  restQuaternion: THREE.Quaternion;
+  curlEuler: THREE.Euler;
+}
+
+const FINGER_CURL_ANGLES: ReadonlyArray<readonly [string, number]> = [
+  ['Index1', 1.4],
+  ['Index2', 1.6],
+  ['Index3', 1.2],
+  ['Middle1', 1.4],
+  ['Middle2', 1.6],
+  ['Middle3', 1.2],
+  ['Ring1', 1.4],
+  ['Ring2', 1.6],
+  ['Ring3', 1.2],
+  ['Pinky1', 1.4],
+  ['Pinky2', 1.6],
+  ['Pinky3', 1.2],
+];
+
+const THUMB_CURL_ANGLES: ReadonlyArray<readonly [string, number, number]> = [
+  ['Thumb1', -0.1, -0.7],
+  ['Thumb2', 0, -0.5],
+  ['Thumb3', 0, -0.4],
+];
+
 interface BoneLookup {
-  driven: Map<DummyJointName, THREE.Bone>;
-  tips: Map<DummyJointName, THREE.Object3D>;
+  driven: Map<BodyJointName, THREE.Bone>;
+  tips: Map<BodyJointName, THREE.Object3D>;
+  leftFingers: FingerBonePose[];
+  rightFingers: FingerBonePose[];
   skinBoneNameToJoint: Map<string, DummyJointName>;
+}
+
+const FINGER_BONE_PATTERN = /^mixamorig(Left|Right)Hand(Thumb|Index|Middle|Ring|Pinky)/;
+
+function collectFingerBones(
+  outerBoneByName: Map<string, THREE.Object3D>,
+  side: 'Left' | 'Right',
+): FingerBonePose[] {
+  const zSign = side === 'Left' ? 1 : -1;
+  const bones: FingerBonePose[] = [];
+
+  for (const [suffix, xAngle] of FINGER_CURL_ANGLES) {
+    const bone = outerBoneByName.get(`mixamorig${side}Hand${suffix}`) as THREE.Bone | undefined;
+    if (!bone) continue;
+    bones.push({
+      bone,
+      restQuaternion: bone.quaternion.clone(),
+      curlEuler: new THREE.Euler(xAngle, 0, 0),
+    });
+  }
+
+  for (const [suffix, xAngle, zAngle] of THUMB_CURL_ANGLES) {
+    const bone = outerBoneByName.get(`mixamorig${side}Hand${suffix}`) as THREE.Bone | undefined;
+    if (!bone) continue;
+    bones.push({
+      bone,
+      restQuaternion: bone.quaternion.clone(),
+      curlEuler: new THREE.Euler(xAngle, 0, zSign * zAngle),
+    });
+  }
+
+  return bones;
 }
 
 function collectBones(model: THREE.Object3D): BoneLookup | null {
@@ -151,9 +227,9 @@ function collectBones(model: THREE.Object3D): BoneLookup | null {
     outerBoneByName.set(child.name, child);
   });
 
-  const driven = new Map<DummyJointName, THREE.Bone>();
-  const tips = new Map<DummyJointName, THREE.Object3D>();
-  for (const joint of DUMMY_JOINT_NAMES) {
+  const driven = new Map<BodyJointName, THREE.Bone>();
+  const tips = new Map<BodyJointName, THREE.Object3D>();
+  for (const joint of BODY_JOINT_NAMES) {
     const name = JOINT_BONE_NAMES[joint];
     // Rotating the skin-bound leaf bone does not move the rest of the chain,
     // so drive the outer transform bone and let the leaf follow it.
@@ -169,10 +245,13 @@ function collectBones(model: THREE.Object3D): BoneLookup | null {
     if (tip) tips.set(joint, tip);
   }
 
+  const leftFingers = collectFingerBones(outerBoneByName, 'Left');
+  const rightFingers = collectFingerBones(outerBoneByName, 'Right');
+
   // Map every skin-bound bone to the closest poseable joint by walking its
-  // transform-bone ancestry (e.g. a finger -> hand -> wrist joint). The FBX has
-  // two skinned meshes (body and joints) with separate skeleton bone instances,
-  // so resolve by bone name rather than object identity.
+  // transform-bone ancestry. Finger bones map directly to leftHand/rightHand
+  // so clicking fingers opens/closes the hand while clicking the palm/wrist
+  // selects the wrist joint.
   const drivenNameToJoint = new Map<string, DummyJointName>();
   for (const [joint, bone] of driven) drivenNameToJoint.set(bone.name, joint);
 
@@ -181,6 +260,15 @@ function collectBones(model: THREE.Object3D): BoneLookup | null {
     const skinnedMesh = child as THREE.SkinnedMesh;
     if (!skinnedMesh.isSkinnedMesh) return;
     for (const bone of skinnedMesh.skeleton.bones) {
+      const fingerMatch = FINGER_BONE_PATTERN.exec(bone.name);
+      if (fingerMatch) {
+        skinBoneNameToJoint.set(
+          bone.name,
+          fingerMatch[1] === 'Left' ? 'leftHand' : 'rightHand',
+        );
+        continue;
+      }
+
       let current: THREE.Object3D | null = bone;
       while (current) {
         const joint = drivenNameToJoint.get(current.name);
@@ -193,17 +281,17 @@ function collectBones(model: THREE.Object3D): BoneLookup | null {
     }
   });
 
-  return { driven, tips, skinBoneNameToJoint };
+  return { driven, tips, leftFingers, rightFingers, skinBoneNameToJoint };
 }
 
 /** Rest-pose world quaternions are needed to convert proxy rotations onto the skeleton. */
-function readRestPose(model: THREE.Object3D, lookups: BoneLookup): Map<DummyJointName, {
+function readRestPose(model: THREE.Object3D, lookups: BoneLookup): Map<BodyJointName, {
   parentInverse: THREE.Quaternion;
   bone: THREE.Quaternion;
 }> {
   model.updateMatrixWorld(true);
-  const result = new Map<DummyJointName, { parentInverse: THREE.Quaternion; bone: THREE.Quaternion }>();
-  for (const joint of DUMMY_JOINT_NAMES) {
+  const result = new Map<BodyJointName, { parentInverse: THREE.Quaternion; bone: THREE.Quaternion }>();
+  for (const joint of BODY_JOINT_NAMES) {
     const bone = lookups.driven.get(joint);
     if (!bone || !bone.parent) continue;
     result.set(joint, {
@@ -247,6 +335,8 @@ function makeProxyRig(): {
   head: THREE.Group;
   leftArm: LimbRig;
   rightArm: LimbRig;
+  leftHand: THREE.Group;
+  rightHand: THREE.Group;
   leftLeg: LimbRig;
   rightLeg: LimbRig;
 } {
@@ -311,13 +401,26 @@ function makeProxyRig(): {
     };
   }
 
+  const leftArm = buildArm(1);
+  const rightArm = buildArm(-1);
+
+  const leftHand = new THREE.Group();
+  leftHand.position.set(0, -0.12, 0);
+  leftArm.end.add(leftHand);
+
+  const rightHand = new THREE.Group();
+  rightHand.position.set(0, -0.12, 0);
+  rightArm.end.add(rightHand);
+
   return {
     root,
     pelvis,
     torso,
     head,
-    leftArm: buildArm(1),
-    rightArm: buildArm(-1),
+    leftArm,
+    rightArm,
+    leftHand,
+    rightHand,
     leftLeg: buildLeg(1),
     rightLeg: buildLeg(-1),
   };
@@ -325,7 +428,7 @@ function makeProxyRig(): {
 
 function proxyForJoint(
   rig: ReturnType<typeof makeProxyRig>,
-  joint: DummyJointName,
+  joint: BodyJointName,
 ): THREE.Object3D {
   switch (joint) {
     case 'pelvis':
@@ -414,7 +517,7 @@ export async function createCrashTestDummy({
   const restHips = lookups.driven.get('pelvis')!.getWorldPosition(new THREE.Vector3());
 
   const mappings: JointMapping[] = [];
-  for (const joint of DUMMY_JOINT_NAMES) {
+  for (const joint of BODY_JOINT_NAMES) {
     const bone = lookups.driven.get(joint);
     const restPose = rest.get(joint);
     if (!bone || !restPose) continue;
@@ -429,6 +532,21 @@ export async function createCrashTestDummy({
   }
 
   const _quaternion = new THREE.Quaternion();
+  const _fingerEuler = new THREE.Euler();
+  const _fingerQuat = new THREE.Quaternion();
+
+  const applyHandCurl = (fingers: FingerBonePose[], handProxy: THREE.Group): void => {
+    const grip = THREE.MathUtils.clamp(handProxy.rotation.x / HAND_MAX_ROTATION, 0, 1);
+    for (const finger of fingers) {
+      _fingerEuler.set(
+        finger.curlEuler.x * grip,
+        finger.curlEuler.y * grip,
+        finger.curlEuler.z * grip,
+      );
+      _fingerQuat.setFromEuler(_fingerEuler);
+      finger.bone.quaternion.copy(finger.restQuaternion).multiply(_fingerQuat).normalize();
+    }
+  };
 
   const sync = (): void => {
     // Move the hips to the pose's pelvis position, then rotate the skeleton.
@@ -447,15 +565,20 @@ export async function createCrashTestDummy({
         .multiply(mapping.restBoneQuaternion);
       mapping.bone.quaternion.copy(_quaternion).normalize();
     }
+
+    applyHandCurl(lookups.leftFingers, proxies.leftHand);
+    applyHandCurl(lookups.rightFingers, proxies.rightHand);
   };
 
   const rig: DummyRig = {
     ...proxies,
     sync,
     getJointBone(joint) {
+      if (joint === 'leftHand' || joint === 'rightHand') return null;
       return lookups.driven.get(joint) ?? null;
     },
     getJointTip(joint) {
+      if (joint === 'leftHand' || joint === 'rightHand') return null;
       return lookups.tips.get(joint) ?? null;
     },
     pickJointFromSkin(mesh, faceIndex) {
@@ -580,6 +703,9 @@ export function resetDummyPose(rig: DummyRig): void {
   rig.rightArm.upper.rotation.set(-0.06, 0, -0.07);
   rig.rightArm.lower.rotation.set(-0.18, 0, 0);
   rig.rightArm.end.rotation.set(0, 0, 0);
+
+  rig.leftHand.rotation.set(0, 0, 0);
+  rig.rightHand.rotation.set(0, 0, 0);
 
   rig.leftLeg.upper.rotation.set(0, 0, 0);
   rig.leftLeg.lower.rotation.set(0, 0, 0);
