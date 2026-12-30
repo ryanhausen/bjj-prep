@@ -17,9 +17,13 @@ export const TECHNIQUE_SECTIONS: ReadonlyArray<{
   category: TechniqueCategory;
   title: string;
 }> = [
-  { category: 'guards', title: 'Guards' },
-  { category: 'submissions', title: 'Submissions' },
-  { category: 'takedowns', title: 'Wrestling Takedowns' },
+  { category: 'back-position', title: 'Back Position' },
+  { category: 'half-guard', title: 'Half Guard' },
+  { category: 'closed-guard', title: 'Closed Guard' },
+  { category: 'collar-sleeve-guard', title: 'Collar Sleeve Guard' },
+  { category: 'side-control', title: 'Side Control' },
+  { category: 'mount', title: 'Mount' },
+  { category: 'takedowns', title: 'Takedowns' },
 ];
 
 export const TECHNIQUES: TechniqueDefinition[] = [
