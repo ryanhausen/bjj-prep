@@ -295,9 +295,6 @@ async function start(): Promise<void> {
     const sectionTechniques = TECHNIQUES.filter(
       (technique) => technique.category === section.category,
     );
-    if (sectionTechniques.length === 0) {
-      continue;
-    }
 
     const sectionEl = document.createElement('section');
     sectionEl.className = 'technique-section';
@@ -306,14 +303,24 @@ async function start(): Promise<void> {
     heading.className = 'technique-section-title';
     heading.textContent = section.title;
 
-    const grid = document.createElement('div');
-    grid.className = 'technique-grid';
+    sectionEl.appendChild(heading);
 
-    for (const technique of sectionTechniques) {
-      grid.appendChild(createTechniqueCard(technique));
+    if (sectionTechniques.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'technique-section-empty';
+      empty.textContent = 'No techniques yet.';
+      sectionEl.appendChild(empty);
+    } else {
+      const grid = document.createElement('div');
+      grid.className = 'technique-grid';
+
+      for (const technique of sectionTechniques) {
+        grid.appendChild(createTechniqueCard(technique));
+      }
+
+      sectionEl.appendChild(grid);
     }
 
-    sectionEl.append(heading, grid);
     techniqueList!.appendChild(sectionEl);
   }
 

@@ -7,7 +7,7 @@ const basePose = halfGuardPose as ScenePoseData;
 export const halfGuardTechnique: TechniqueDefinition = {
   id: 'half-guard',
   name: 'Half Guard',
-  category: 'guards',
+  category: 'half-guard',
   subtitle: 'Trapped Leg Entanglement',
   description:
     'Bottom player’s legs trap one of top player’s legs at or below the knee, creating the fundamental half guard entanglement with the trapped leg serving as primary control point',
