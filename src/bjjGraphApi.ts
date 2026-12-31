@@ -125,7 +125,19 @@ function getPathFromUrl(url: string): string {
   try {
     return new URL(url).pathname.replace(/^\/+|\/+$/g, '');
   } catch {
-    return url;
+    return '';
+  }
+}
+
+export function sanitizeHttpUrl(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 
@@ -242,17 +254,29 @@ export function getEntryForUrl(
   url: string,
   pages: SiteIndexEntry[],
 ): SiteIndexEntry {
-  const targetPath = getPathFromUrl(url).toLowerCase();
-  const matched = pages.find(
-    (p) => getPathFromUrl(p.url).toLowerCase() === targetPath,
-  );
-  if (matched) return matched;
+  const safeUrl = sanitizeHttpUrl(url);
+  const targetPath = safeUrl ? getPathFromUrl(safeUrl).toLowerCase() : '';
+  if (targetPath) {
+    const matched = pages.find(
+      (p) => getPathFromUrl(p.url).toLowerCase() === targetPath,
+    );
+    if (matched) return matched;
+  }
 
-  const cleanPath = getPathFromUrl(url);
+  let markdown = '';
+  if (safeUrl) {
+    const parsed = new URL(safeUrl);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    const cleanPath = parsed.pathname.replace(/^\/+|\/+$/g, '');
+    if (host === 'bjjgraph.org' && cleanPath) {
+      markdown = `https://bjjgraph.org/markdown/${cleanPath}.md`;
+    }
+  }
+
   return {
     title: '',
-    url,
-    markdown: `https://bjjgraph.org/markdown/${cleanPath}.md`,
+    url: safeUrl ?? '',
+    markdown,
   };
 }
 
@@ -330,28 +354,40 @@ export function extractVideos(rawMarkdown: string): BjjGraphVideo[] {
 
     if (!inFilmStudy) continue;
 
-    const linkMatch = line.match(/\[[^\]]*\]\((?:<([^>]+)>|([^)\s]+))\)/);
-    if (!linkMatch) continue;
+    const linkPattern = /\[([^\]]*)\]\((?:<([^>]+)>|([^)\s]+))\)/g;
+    const matches = Array.from(line.matchAll(linkPattern));
+    if (matches.length === 0) continue;
 
-    const url = (linkMatch[1] ?? linkMatch[2] ?? '').trim();
-    const yt = parseYouTubeUrl(url);
-    if (!yt) continue;
+    let prevEnd = 0;
+    for (const linkMatch of matches) {
+      const linkStart = linkMatch.index ?? 0;
+      const linkEnd = linkStart + linkMatch[0].length;
+      const segment = line.slice(prevEnd, linkStart);
+      prevEnd = linkEnd;
 
-    const key = `${yt.youtubeId}:${yt.startSeconds ?? 0}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+      const rawLabel = (linkMatch[1] ?? '').trim();
+      const url = (linkMatch[2] ?? linkMatch[3] ?? '').trim();
+      const yt = parseYouTubeUrl(url);
+      if (!yt) continue;
 
-    const titleMatch = line.match(/^\*\*([^*]+)\*\*/);
-    const beforeLink = line.slice(0, linkMatch.index ?? 0);
-    const durationMatch = beforeLink.match(/\b(\d+:\d{2}(?::\d{2})?)\b/);
+      const key = `${yt.youtubeId}:${yt.startSeconds ?? 0}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
 
-    videos.push({
-      title: titleMatch ? titleMatch[1].trim() : 'Instructional video',
-      duration: durationMatch ? durationMatch[1] : undefined,
-      url,
-      youtubeId: yt.youtubeId,
-      startSeconds: yt.startSeconds,
-    });
+      const boldMatches = Array.from(segment.matchAll(/\*\*([^*]+)\*\*/g));
+      const boldTitle = boldMatches[boldMatches.length - 1]?.[1]?.trim();
+      const usableLabel =
+        rawLabel && !/^https?:\/\//i.test(rawLabel) ? stripInlineMarkdown(rawLabel) : '';
+      const durationMatch = segment.match(/\b(\d+:\d{2}(?::\d{2})?)\b/);
+
+      videos.push({
+        title: boldTitle || usableLabel || 'Instructional video',
+        duration: durationMatch ? durationMatch[1] : undefined,
+        url,
+        youtubeId: yt.youtubeId,
+        startSeconds: yt.startSeconds,
+      });
+    }
   }
 
   return videos;
@@ -449,12 +485,20 @@ export function parseArticleMarkdown(
 export async function fetchBjjGraphArticle(
   entry: SiteIndexEntry,
 ): Promise<BjjGraphArticle> {
+  if (!entry.markdown) {
+    throw new Error('No markdown URL available for this entry');
+  }
   let promise = markdownCache.get(entry.markdown);
   if (!promise) {
-    promise = fetch(entry.markdown).then((res) => {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.text();
-    });
+    promise = fetch(entry.markdown)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.text();
+      })
+      .catch((err) => {
+        markdownCache.delete(entry.markdown);
+        throw err;
+      });
     markdownCache.set(entry.markdown, promise);
   }
   const md = await promise;

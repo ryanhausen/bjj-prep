@@ -7,6 +7,7 @@ import {
   getEntryForUrl,
   loadSiteIndex,
   matchGraphNodeToBjjGraph,
+  sanitizeHttpUrl,
   type BjjGraphVideo,
   type SiteIndexEntry,
 } from './bjjGraphApi';
@@ -65,6 +66,7 @@ let showSharedEdges = true;
 let showLabels = true;
 let articleRequestId = 0;
 let modalRequestId = 0;
+let lastFocusedBeforeModal: HTMLElement | null = null;
 
 // Theme initialization
 function applyTheme(theme: 'dark' | 'light'): void {
@@ -94,11 +96,12 @@ themeToggleBtn.addEventListener('click', () => {
 // Graph view
 const graphView = new GraphView(graphCanvasEl, model, {
   onSelect: (node) => {
-    renderDetailSheet(node);
     if (node?.url) {
+      renderDetailSheet(null);
       openNodeModal(node);
     } else {
-      closeNodeModal();
+      closeNodeModal(false);
+      renderDetailSheet(node);
     }
   },
 });
@@ -224,15 +227,48 @@ window.addEventListener('keydown', (e) => {
     graphView.selectNode(null);
     return;
   }
+  if (e.key === 'Tab' && !nodeModalBackdropEl.classList.contains('hidden')) {
+    const focusables = Array.from(
+      nodeModalEl.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => el.offsetParent !== null);
+    if (focusables.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+    if (e.shiftKey) {
+      if (!active || !nodeModalEl.contains(active) || active === first) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (!active || !nodeModalEl.contains(active) || active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+    return;
+  }
   if ((e.key === 'r' || e.key === 'R') && !typing) {
     graphView.fitToView(true);
   }
 });
 
-function closeNodeModal(): void {
+function closeNodeModal(clearSelection = true): void {
+  const wasOpen = !nodeModalBackdropEl.classList.contains('hidden');
   modalRequestId += 1;
   nodeModalContentEl.innerHTML = '';
   nodeModalBackdropEl.classList.add('hidden');
+  if (wasOpen) {
+    const toRestore = lastFocusedBeforeModal;
+    lastFocusedBeforeModal = null;
+    if (clearSelection) {
+      graphView.selectNode(null);
+    }
+    toRestore?.focus();
+  }
 }
 
 function buildYouTubeEmbedUrl(video: BjjGraphVideo): string {
@@ -286,7 +322,14 @@ function renderModalVideos(
     caption.textContent = video.duration
       ? `${video.title} · ${video.duration}`
       : video.title;
-    watchLink.href = video.url;
+    const safeVideoUrl = sanitizeHttpUrl(video.url);
+    if (safeVideoUrl) {
+      watchLink.href = safeVideoUrl;
+      watchLink.classList.remove('hidden');
+    } else {
+      watchLink.removeAttribute('href');
+      watchLink.classList.add('hidden');
+    }
   };
 
   setActiveVideo(0);
@@ -320,6 +363,12 @@ function renderModalVideos(
 async function openNodeModal(node: GraphNode): Promise<void> {
   if (!node.url) return;
 
+  const wasHidden = nodeModalBackdropEl.classList.contains('hidden');
+  if (wasHidden && document.activeElement instanceof HTMLElement) {
+    lastFocusedBeforeModal = document.activeElement;
+  }
+
+  const safeUrl = sanitizeHttpUrl(node.url);
   const requestId = ++modalRequestId;
   nodeModalEl.className = `m3-modal pos-tone-${node.colorIndex}`;
   nodeModalBadgeEl.textContent = node.categoryLabel
@@ -328,10 +377,19 @@ async function openNodeModal(node: GraphNode): Promise<void> {
   nodeModalTitleEl.textContent = node.qualifier
     ? `${node.label} (${node.qualifier})`
     : node.label;
-  nodeModalLinkEl.href = node.url;
+  if (safeUrl) {
+    nodeModalLinkEl.href = safeUrl;
+    nodeModalLinkEl.classList.remove('hidden');
+  } else {
+    nodeModalLinkEl.removeAttribute('href');
+    nodeModalLinkEl.classList.add('hidden');
+  }
   nodeModalContentEl.innerHTML =
     '<p class="article-muted">Loading description from bjjgraph.org…</p>';
   nodeModalBackdropEl.classList.remove('hidden');
+  if (wasHidden) {
+    nodeModalCloseBtn.focus();
+  }
 
   try {
     const entry = getEntryForUrl(node.url, siteIndex);
@@ -408,6 +466,7 @@ function renderRelationChips(
 
 async function renderDetailSheet(node: GraphNode | null): Promise<void> {
   if (!node) {
+    articleRequestId += 1;
     detailSheetEl.classList.add('hidden');
     return;
   }
@@ -483,10 +542,21 @@ async function renderDetailSheet(node: GraphNode | null): Promise<void> {
 
   // Match to bjjgraph.org
   const requestId = ++articleRequestId;
-  const matched = matchGraphNodeToBjjGraph(node, siteIndex);
-  sheetExternalLinkEl.href = matched ? matched.url : getBjjGraphSearchUrl(node);
+  const matched = node.url
+    ? getEntryForUrl(node.url, siteIndex)
+    : matchGraphNodeToBjjGraph(node, siteIndex);
+  const targetUrl = sanitizeHttpUrl(
+    matched?.url ? matched.url : getBjjGraphSearchUrl(node),
+  );
+  if (targetUrl) {
+    sheetExternalLinkEl.href = targetUrl;
+    sheetExternalLinkEl.classList.remove('hidden');
+  } else {
+    sheetExternalLinkEl.removeAttribute('href');
+    sheetExternalLinkEl.classList.add('hidden');
+  }
 
-  if (!matched) {
+  if (!matched || !matched.markdown) {
     sheetArticleContentEl.innerHTML = '';
     const msg = document.createElement('p');
     msg.className = 'article-muted';
