@@ -1,175 +1,225 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>BJJ Prep - Technique Visualizer</title>
+    <title>BJJ Prep — Belt Exam Graph</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400..600,0..1,-50..200&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app" class="app-shell">
+      <div id="graph-canvas" class="graph-canvas" aria-label="BJJ technique graph canvas"></div>
 
-    <div id="start-screen" class="overlay">
-      <div class="start-panel">
-        <div class="start-header">
-          <span class="badge">Belt Exam Prep</span>
-          <h1>BJJ Techniques</h1>
-          <p class="attribution">Description text sourced from bjjgraph.org</p>
-          <p class="legend">
-            <span class="dot red"></span> Red performs the technique on
-            <span class="dot blue"></span> Blue
-          </p>
-        </div>
-        <div id="technique-list" class="technique-sections"></div>
-      </div>
-    </div>
-
-    <div id="scene-bar" class="hidden">
-      <button id="back-button" type="button">← Techniques</button>
-      <button
-        id="scene-play-pause"
-        type="button"
-        class="hidden"
-        title="Pause animation (Space)"
-        aria-label="Pause animation"
-        aria-pressed="false"
-      >
-        ⏸ Pause
-      </button>
-      <div class="scene-info">
-        <div class="scene-title-row">
-          <span id="scene-title"></span>
-          <a
-            id="scene-bjjgraph-link"
-            class="scene-bjjgraph-link hidden"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            BJJ Graph ↗
-          </a>
-        </div>
-        <span id="scene-subtitle"></span>
-      </div>
-    </div>
-
-    <aside id="editor-panel" class="hidden" aria-label="Scene Editor">
-      <div class="editor-header">
-        <div>
-          <strong>Scene Editor</strong>
-          <span class="editor-hint">Shift+E to toggle</span>
-        </div>
-        <button id="editor-close" type="button" title="Close editor">×</button>
-      </div>
-
-      <div class="editor-section">
-        <div class="editor-section-header">
-          <span>Animation Keyframes</span>
-          <span id="editor-anim-summary" class="editor-badge">Static</span>
-        </div>
-
-        <div id="editor-keyframes" class="editor-keyframes"></div>
-
-        <div class="editor-btn-group">
-          <button id="editor-kf-add" type="button" title="Add keyframe after current">
-            + Add
-          </button>
-          <button id="editor-kf-move-prev" type="button" title="Move keyframe earlier">
-            ◀
-          </button>
-          <button id="editor-kf-move-next" type="button" title="Move keyframe later">
-            ▶
-          </button>
-          <button id="editor-kf-delete" class="danger" type="button" title="Delete selected keyframe">
-            ✕ Del
-          </button>
-        </div>
-
-        <div id="editor-kf-details" class="editor-kf-details hidden">
-          <div class="editor-kf-field editor-kf-field-name">
-            <label for="editor-kf-name">Label</label>
-            <input id="editor-kf-name" type="text" placeholder="Keyframe name" />
+      <header class="top-chrome">
+        <div class="top-bar">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">
+              <span class="material-symbols-rounded">hub</span>
+            </span>
+            <div class="brand-text">
+              <h1 id="guide-title" class="m3-title-medium">Gray/White Belt Promotion Test Guide</h1>
+              <p class="m3-body-small brand-subtitle">
+                Wrapped around
+                <a href="https://bjjgraph.org/" target="_blank" rel="noopener noreferrer">bjjgraph.org</a>
+                <span id="index-status" class="status-pill">Connecting…</span>
+              </p>
+            </div>
           </div>
-          <div class="editor-kf-field">
-            <label for="editor-kf-duration">Move (s)</label>
-            <input id="editor-kf-duration" type="number" min="0" step="0.05" />
-          </div>
-          <div class="editor-kf-field">
-            <label for="editor-kf-hold">Hold (s)</label>
-            <input id="editor-kf-hold" type="number" min="0" step="0.05" />
-          </div>
-        </div>
 
-        <div class="editor-playback-row">
-          <button id="editor-play-pause" type="button" title="Shortcut: Space">
-            ▶ Play Anim
-          </button>
-          <label id="editor-anim-loop-wrap" class="editor-checkbox editor-loop-toggle hidden">
-            <input id="editor-anim-loop" type="checkbox" checked />
-            <span>Loop</span>
+          <label class="m3-search-bar" for="graph-search">
+            <span class="material-symbols-rounded search-icon" aria-hidden="true">search</span>
+            <input
+              id="graph-search"
+              type="search"
+              placeholder="Search positions, categories, techniques… (/)"
+              autocomplete="off"
+            />
+            <button
+              id="search-clear"
+              type="button"
+              class="icon-btn hidden"
+              aria-label="Clear search"
+            >
+              <span class="material-symbols-rounded">close</span>
+            </button>
           </label>
-        </div>
 
-        <div id="editor-scrubber-row" class="editor-scrubber-row hidden">
-          <input id="editor-scrubber" type="range" min="0" max="1" step="0.01" value="0" />
-          <span id="editor-time-label" class="editor-time-label">0.00s</span>
-        </div>
-      </div>
-
-      <div class="editor-row">
-        <label for="editor-dummy">Humanoid</label>
-        <select id="editor-dummy">
-          <option value="red">Red (Performer)</option>
-          <option value="blue">Blue (Partner)</option>
-        </select>
-      </div>
-
-      <div class="editor-row">
-        <label for="editor-joint">Joint / Part</label>
-        <select id="editor-joint"></select>
-      </div>
-
-      <div class="editor-btn-group">
-        <button id="editor-mode-translate" class="active" type="button" title="Shortcut: W">
-          Move (W)
-        </button>
-        <button id="editor-mode-rotate" type="button" title="Shortcut: R">
-          Rotate (R)
-        </button>
-      </div>
-
-      <label class="editor-checkbox">
-        <input id="editor-include-camera" type="checkbox" checked />
-        <span>Include camera angle on save</span>
-      </label>
-
-      <div class="editor-actions">
-        <button id="editor-save-repo" class="primary" type="button">
-          Save to Repo
-        </button>
-        <div class="editor-submit-wrap">
-          <button
-            id="editor-submit-change"
-            type="button"
-            aria-haspopup="menu"
-            aria-expanded="false"
-          >
-            Submit change
-          </button>
-          <div id="editor-submit-menu" class="editor-submit-menu hidden" role="menu">
-            <button id="editor-submit-github" type="button" role="menuitem">
-              via GitHub
-            </button>
-            <button id="editor-submit-email" type="button" role="menuitem">
-              via Email
+          <div class="top-actions">
+            <button
+              id="theme-toggle"
+              type="button"
+              class="m3-icon-button tonal"
+              aria-label="Toggle color theme"
+              title="Toggle light / dark theme"
+            >
+              <span class="material-symbols-rounded" id="theme-icon">light_mode</span>
             </button>
           </div>
         </div>
-        <button id="editor-reset" class="danger" type="button">Reset</button>
+
+        <nav id="position-chips" class="chip-bar" aria-label="Filter by position neighborhood"></nav>
+      </header>
+
+      <aside id="legend-card" class="m3-card legend-card" aria-label="Graph legend">
+        <div class="legend-title m3-label-large">Neighborhoods</div>
+        <div class="legend-row m3-body-small">
+          <span class="legend-swatch swatch-pos"></span>
+          <span>Position (outer ring)</span>
+        </div>
+        <div class="legend-row m3-body-small">
+          <span class="legend-swatch swatch-cat"></span>
+          <span>Category (sub-ring)</span>
+        </div>
+        <div class="legend-row m3-body-small">
+          <span class="legend-swatch swatch-tech"></span>
+          <span>Technique node</span>
+        </div>
+        <div class="legend-row m3-body-small">
+          <span class="legend-line"></span>
+          <span id="shared-edge-label">Shared across positions</span>
+        </div>
+        <p id="graph-stats" class="m3-body-small legend-stats"></p>
+      </aside>
+
+      <div class="fab-controls" role="toolbar" aria-label="Graph view controls">
+        <button
+          id="toggle-shared"
+          type="button"
+          class="m3-icon-button surface active"
+          aria-pressed="true"
+          title="Toggle cross-position links"
+          aria-label="Toggle cross-position links"
+        >
+          <span class="material-symbols-rounded">share</span>
+        </button>
+        <button
+          id="toggle-labels"
+          type="button"
+          class="m3-icon-button surface active"
+          aria-pressed="true"
+          title="Toggle node labels"
+          aria-label="Toggle node labels"
+        >
+          <span class="material-symbols-rounded">label</span>
+        </button>
+        <div class="fab-divider" aria-hidden="true"></div>
+        <button
+          id="zoom-in"
+          type="button"
+          class="m3-icon-button surface"
+          title="Zoom in"
+          aria-label="Zoom in"
+        >
+          <span class="material-symbols-rounded">add</span>
+        </button>
+        <button
+          id="zoom-out"
+          type="button"
+          class="m3-icon-button surface"
+          title="Zoom out"
+          aria-label="Zoom out"
+        >
+          <span class="material-symbols-rounded">remove</span>
+        </button>
+        <button
+          id="fit-view"
+          type="button"
+          class="m3-fab"
+          title="Fit graph to view (R)"
+          aria-label="Fit graph to view"
+        >
+          <span class="material-symbols-rounded">fit_screen</span>
+        </button>
       </div>
 
-      <p id="editor-status" class="editor-status">Click a humanoid part to pose it.</p>
-    </aside>
+      <aside id="detail-sheet" class="m3-side-sheet hidden" aria-label="Selected node details">
+        <div class="sheet-header">
+          <div class="sheet-header-meta">
+            <span id="sheet-kind-badge" class="m3-badge"></span>
+            <button
+              id="sheet-close"
+              type="button"
+              class="m3-icon-button"
+              aria-label="Close details panel"
+            >
+              <span class="material-symbols-rounded">close</span>
+            </button>
+          </div>
+          <h2 id="sheet-title" class="m3-headline-small"></h2>
+          <div id="sheet-breadcrumbs" class="breadcrumbs"></div>
+        </div>
 
-    <div id="hud" class="hidden">Drag to orbit · Scroll to zoom · Right-drag to pan</div>
+        <div class="sheet-body">
+          <div id="sheet-actions" class="sheet-actions">
+            <a
+              id="sheet-external-link"
+              class="m3-btn m3-btn-filled"
+              href="https://bjjgraph.org/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span>Open on BJJ Graph</span>
+              <span class="material-symbols-rounded" aria-hidden="true">open_in_new</span>
+            </a>
+          </div>
+
+          <section id="sheet-relations" class="sheet-section hidden"></section>
+
+          <section id="sheet-article" class="sheet-section">
+            <div class="section-heading m3-label-large">BJJ Graph Guide</div>
+            <div id="sheet-article-content" class="article-content"></div>
+          </section>
+        </div>
+      </aside>
+
+      <div
+        id="node-modal-backdrop"
+        class="m3-modal-backdrop hidden"
+        role="presentation"
+      >
+        <div
+          id="node-modal"
+          class="m3-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="node-modal-title"
+        >
+          <div class="modal-header">
+            <div class="sheet-header-meta">
+              <span id="node-modal-badge" class="m3-badge"></span>
+              <button
+                id="node-modal-close"
+                type="button"
+                class="m3-icon-button"
+                aria-label="Close modal"
+              >
+                <span class="material-symbols-rounded">close</span>
+              </button>
+            </div>
+            <h2 id="node-modal-title" class="m3-headline-small"></h2>
+            <p class="modal-link-callout">
+              Sourced from
+              <a
+                id="node-modal-link"
+                href="https://bjjgraph.org/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >BJJ-Graph</a>. Visit there for more information.
+            </p>
+          </div>
+
+          <div class="modal-body">
+            <div id="node-modal-content" class="article-content"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

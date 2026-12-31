@@ -1,413 +1,625 @@
-import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { createCrashTestDummy } from './dummy';
-import { SceneEditor } from './editor';
-import { createGrayMat } from './mat';
-import {
-  TECHNIQUE_SECTIONS,
-  TECHNIQUES,
-  type TechniqueContext,
-  type TechniqueDefinition,
-} from './techniques';
-import {
-  buildSceneTimeline,
-  evaluateSceneAnimation,
-} from './techniques/animation';
-import {
-  applyScenePose,
-  clonePoseData,
-  loadLocalPose,
-  type ScenePoseData,
-} from './techniques/pose';
 import './style.css';
+import {
+  extractHowItWorks,
+  extractVideos,
+  fetchBjjGraphArticle,
+  getBjjGraphSearchUrl,
+  getEntryForUrl,
+  loadSiteIndex,
+  matchGraphNodeToBjjGraph,
+  sanitizeHttpUrl,
+  type BjjGraphVideo,
+  type SiteIndexEntry,
+} from './bjjGraphApi';
+import { buildGraphModel, type GraphNode } from './graphData';
+import { GraphView } from './graphView';
 
-const container = document.getElementById('app');
-const startScreen = document.getElementById('start-screen');
-const techniqueList = document.getElementById('technique-list');
-const sceneBar = document.getElementById('scene-bar');
-const backButton = document.getElementById('back-button');
-const scenePlayPauseButton = document.getElementById(
-  'scene-play-pause',
-) as HTMLButtonElement | null;
-const sceneTitle = document.getElementById('scene-title');
-const sceneBjjGraphLink = document.getElementById(
-  'scene-bjjgraph-link',
-) as HTMLAnchorElement | null;
-const sceneSubtitle = document.getElementById('scene-subtitle');
-const hud = document.getElementById('hud');
+const THEME_STORAGE_KEY = 'bjj-prep:theme';
 
-if (
-  !container ||
-  !startScreen ||
-  !techniqueList ||
-  !sceneBar ||
-  !backButton ||
-  !scenePlayPauseButton ||
-  !sceneTitle ||
-  !sceneBjjGraphLink ||
-  !sceneSubtitle ||
-  !hud
-) {
-  throw new Error('Missing required UI elements');
+function mustGet<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Missing required element #${id}`);
+  return el as T;
 }
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1e2126);
+const model = buildGraphModel();
 
-const camera = new THREE.PerspectiveCamera(
-  45,
-  window.innerWidth / window.innerHeight,
-  0.1,
-  100,
-);
-camera.position.set(0, 2.2, 4.4);
+const guideTitleEl = mustGet<HTMLElement>('guide-title');
+const indexStatusEl = mustGet<HTMLElement>('index-status');
+const searchInput = mustGet<HTMLInputElement>('graph-search');
+const searchClearBtn = mustGet<HTMLButtonElement>('search-clear');
+const themeToggleBtn = mustGet<HTMLButtonElement>('theme-toggle');
+const themeIconEl = mustGet<HTMLElement>('theme-icon');
+const positionChipsEl = mustGet<HTMLElement>('position-chips');
+const graphCanvasEl = mustGet<HTMLElement>('graph-canvas');
+const graphStatsEl = mustGet<HTMLElement>('graph-stats');
+const sharedEdgeLabelEl = mustGet<HTMLElement>('shared-edge-label');
 
-function createRenderer(): THREE.WebGLRenderer | null {
-  for (const antialias of [true, false]) {
-    try {
-      const instance = new THREE.WebGLRenderer({ antialias });
-      instance.setSize(window.innerWidth, window.innerHeight);
-      instance.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      instance.shadowMap.enabled = true;
-      instance.shadowMap.type = THREE.PCFSoftShadowMap;
-      return instance;
-    } catch {
-      // Try next fallback configuration
-    }
+const toggleSharedBtn = mustGet<HTMLButtonElement>('toggle-shared');
+const toggleLabelsBtn = mustGet<HTMLButtonElement>('toggle-labels');
+const zoomInBtn = mustGet<HTMLButtonElement>('zoom-in');
+const zoomOutBtn = mustGet<HTMLButtonElement>('zoom-out');
+const fitViewBtn = mustGet<HTMLButtonElement>('fit-view');
+
+const detailSheetEl = mustGet<HTMLElement>('detail-sheet');
+const sheetKindBadgeEl = mustGet<HTMLElement>('sheet-kind-badge');
+const sheetCloseBtn = mustGet<HTMLButtonElement>('sheet-close');
+const sheetTitleEl = mustGet<HTMLElement>('sheet-title');
+const sheetBreadcrumbsEl = mustGet<HTMLElement>('sheet-breadcrumbs');
+const sheetExternalLinkEl = mustGet<HTMLAnchorElement>('sheet-external-link');
+const sheetRelationsEl = mustGet<HTMLElement>('sheet-relations');
+const sheetArticleContentEl = mustGet<HTMLElement>('sheet-article-content');
+
+const nodeModalBackdropEl = mustGet<HTMLElement>('node-modal-backdrop');
+const nodeModalEl = mustGet<HTMLElement>('node-modal');
+const nodeModalBadgeEl = mustGet<HTMLElement>('node-modal-badge');
+const nodeModalTitleEl = mustGet<HTMLElement>('node-modal-title');
+const nodeModalCloseBtn = mustGet<HTMLButtonElement>('node-modal-close');
+const nodeModalLinkEl = mustGet<HTMLAnchorElement>('node-modal-link');
+const nodeModalContentEl = mustGet<HTMLElement>('node-modal-content');
+
+guideTitleEl.textContent = model.title;
+
+let siteIndex: SiteIndexEntry[] = [];
+let activePositions = new Set(model.positions.map((p) => p.slug));
+let showSharedEdges = true;
+let showLabels = true;
+let articleRequestId = 0;
+let modalRequestId = 0;
+let lastFocusedBeforeModal: HTMLElement | null = null;
+
+// Theme initialization
+function applyTheme(theme: 'dark' | 'light'): void {
+  document.documentElement.dataset.theme = theme;
+  themeIconEl.textContent = theme === 'dark' ? 'light_mode' : 'dark_mode';
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Ignore storage errors
   }
-  return null;
 }
 
-const renderer = createRenderer();
-if (renderer) {
-  container.appendChild(renderer.domElement);
-} else {
-  const fallback = document.createElement('div');
-  fallback.className = 'webgl-fallback';
-  fallback.innerHTML =
-    '<strong>3D View Unavailable</strong><p>WebGL is disabled or unavailable in this browser. Enable hardware acceleration / WebGL to view the 3D scene.</p>';
-  container.appendChild(fallback);
+const savedTheme = (() => {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+})();
+applyTheme(savedTheme === 'light' ? 'light' : 'dark');
+
+themeToggleBtn.addEventListener('click', () => {
+  const current = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  applyTheme(current === 'dark' ? 'light' : 'dark');
+});
+
+// Graph view
+const graphView = new GraphView(graphCanvasEl, model, {
+  onSelect: (node) => {
+    if (node?.url) {
+      renderDetailSheet(null);
+      openNodeModal(node);
+    } else {
+      closeNodeModal(false);
+      renderDetailSheet(node);
+    }
+  },
+});
+
+const categoryCount = model.nodes.filter((n) => n.kind === 'category').length;
+const techniqueCount = model.nodes.filter((n) => n.kind === 'technique').length;
+const sharedEdgeCount = graphView.getEdgeCountByKind('shared');
+graphStatsEl.textContent = `${model.positions.length} positions · ${categoryCount} categories · ${techniqueCount} techniques`;
+sharedEdgeLabelEl.textContent = `Shared technique (${sharedEdgeCount} links)`;
+
+// Position filter chips
+function renderPositionChips(): void {
+  positionChipsEl.innerHTML = '';
+
+  const allSelected = activePositions.size === model.positions.length;
+  const allChip = document.createElement('button');
+  allChip.type = 'button';
+  allChip.className = `m3-chip${allSelected ? ' selected' : ''}`;
+  allChip.textContent = 'All Positions';
+  allChip.addEventListener('click', () => {
+    activePositions = new Set(model.positions.map((p) => p.slug));
+    graphView.setActivePositions(activePositions);
+    renderPositionChips();
+    graphView.fitToView(true);
+  });
+  positionChipsEl.append(allChip);
+
+  for (const pos of model.positions) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = `m3-chip pos-tone-${pos.colorIndex}${
+      activePositions.has(pos.slug) && !allSelected ? ' selected' : ''
+    }`;
+    const dot = document.createElement('span');
+    dot.className = 'chip-dot';
+    const label = document.createElement('span');
+    label.textContent = pos.name;
+    const count = document.createElement('span');
+    count.className = 'chip-count';
+    count.textContent = String(pos.techniqueCount);
+    chip.append(dot, label, count);
+
+    chip.addEventListener('click', () => {
+      if (activePositions.size === 1 && activePositions.has(pos.slug)) {
+        // Clicking the sole focused position restores all
+        activePositions = new Set(model.positions.map((p) => p.slug));
+      } else {
+        activePositions = new Set([pos.slug]);
+      }
+      graphView.setActivePositions(activePositions);
+      renderPositionChips();
+      graphView.fitToView(true);
+    });
+
+    positionChipsEl.append(chip);
+  }
 }
 
-const controls = new OrbitControls(
-  camera,
-  renderer ? renderer.domElement : container,
-);
-controls.enableDamping = true;
-controls.dampingFactor = 0.06;
-controls.target.set(0, 0.9, 0);
-controls.minDistance = 1.5;
-controls.maxDistance = 14;
-controls.maxPolarAngle = Math.PI / 2 - 0.02;
+renderPositionChips();
 
-// Lighting
-const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x333842, 0.85);
-scene.add(hemiLight);
+// Search
+searchInput.addEventListener('input', () => {
+  const q = searchInput.value;
+  searchClearBtn.classList.toggle('hidden', q.length === 0);
+  graphView.setSearchQuery(q);
+});
 
-const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
-keyLight.position.set(3.5, 6, 4);
-keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(2048, 2048);
-keyLight.shadow.camera.near = 0.5;
-keyLight.shadow.camera.far = 20;
-keyLight.shadow.camera.left = -4;
-keyLight.shadow.camera.right = 4;
-keyLight.shadow.camera.top = 4;
-keyLight.shadow.camera.bottom = -4;
-keyLight.shadow.bias = -0.0005;
-scene.add(keyLight);
+searchClearBtn.addEventListener('click', () => {
+  searchInput.value = '';
+  searchClearBtn.classList.add('hidden');
+  graphView.setSearchQuery('');
+  searchInput.focus();
+});
 
-const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.45);
-fillLight.position.set(-4, 3, -3);
-scene.add(fillLight);
+// Controls
+toggleSharedBtn.addEventListener('click', () => {
+  showSharedEdges = !showSharedEdges;
+  toggleSharedBtn.classList.toggle('active', showSharedEdges);
+  toggleSharedBtn.setAttribute('aria-pressed', String(showSharedEdges));
+  graphView.setShowSharedEdges(showSharedEdges);
+});
 
-// Gray mat
-const mat = createGrayMat(6);
-scene.add(mat);
+toggleLabelsBtn.addEventListener('click', () => {
+  showLabels = !showLabels;
+  toggleLabelsBtn.classList.toggle('active', showLabels);
+  toggleLabelsBtn.setAttribute('aria-pressed', String(showLabels));
+  graphView.setShowLabels(showLabels);
+});
 
-async function start(): Promise<void> {
-  // Red performs the technique onto Blue
-  const [redDummy, blueDummy] = await Promise.all([
-    createCrashTestDummy({ color: 0xd63638 }),
-    createCrashTestDummy({ color: 0x2563eb }),
-  ]);
-  scene.add(redDummy.root);
-  scene.add(blueDummy.root);
+zoomInBtn.addEventListener('click', () => graphView.zoomBy(1.22));
+zoomOutBtn.addEventListener('click', () => graphView.zoomBy(0.82));
+fitViewBtn.addEventListener('click', () => graphView.fitToView(true));
+sheetCloseBtn.addEventListener('click', () => graphView.selectNode(null));
+nodeModalCloseBtn.addEventListener('click', () => closeNodeModal());
+nodeModalBackdropEl.addEventListener('click', (e) => {
+  if (e.target === nodeModalBackdropEl) {
+    closeNodeModal();
+  }
+});
 
-  const techniqueContext: TechniqueContext = {
-    red: redDummy,
-    blue: blueDummy,
-    camera,
-    controls,
+// Keyboard shortcuts
+window.addEventListener('keydown', (e) => {
+  const target = e.target as HTMLElement | null;
+  const typing =
+    target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA';
+
+  if (e.key === '/' && !typing) {
+    e.preventDefault();
+    searchInput.focus();
+    return;
+  }
+  if (e.key === 'Escape') {
+    if (!nodeModalBackdropEl.classList.contains('hidden')) {
+      closeNodeModal();
+      return;
+    }
+    if (document.activeElement === searchInput && searchInput.value) {
+      searchInput.value = '';
+      searchClearBtn.classList.add('hidden');
+      graphView.setSearchQuery('');
+      return;
+    }
+    graphView.selectNode(null);
+    return;
+  }
+  if (e.key === 'Tab' && !nodeModalBackdropEl.classList.contains('hidden')) {
+    const focusables = Array.from(
+      nodeModalEl.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => el.offsetParent !== null);
+    if (focusables.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+    if (e.shiftKey) {
+      if (!active || !nodeModalEl.contains(active) || active === first) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (!active || !nodeModalEl.contains(active) || active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+    return;
+  }
+  if ((e.key === 'r' || e.key === 'R') && !typing) {
+    graphView.fitToView(true);
+  }
+});
+
+function closeNodeModal(clearSelection = true): void {
+  const wasOpen = !nodeModalBackdropEl.classList.contains('hidden');
+  modalRequestId += 1;
+  nodeModalContentEl.innerHTML = '';
+  nodeModalBackdropEl.classList.add('hidden');
+  if (wasOpen) {
+    const toRestore = lastFocusedBeforeModal;
+    lastFocusedBeforeModal = null;
+    if (clearSelection) {
+      graphView.selectNode(null);
+    }
+    toRestore?.focus();
+  }
+}
+
+function buildYouTubeEmbedUrl(video: BjjGraphVideo): string {
+  const params = new URLSearchParams({ rel: '0' });
+  if (video.startSeconds) {
+    params.set('start', String(video.startSeconds));
+  }
+  return `https://www.youtube-nocookie.com/embed/${video.youtubeId}?${params.toString()}`;
+}
+
+function renderModalVideos(
+  container: HTMLElement,
+  videos: BjjGraphVideo[],
+): void {
+  if (videos.length === 0) return;
+
+  const section = document.createElement('div');
+  section.className = 'modal-video-section';
+
+  const frameWrap = document.createElement('div');
+  frameWrap.className = 'modal-video-frame';
+
+  const iframe = document.createElement('iframe');
+  iframe.title = videos[0].title;
+  iframe.src = buildYouTubeEmbedUrl(videos[0]);
+  iframe.loading = 'lazy';
+  iframe.allow =
+    'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+  iframe.allowFullscreen = true;
+  frameWrap.append(iframe);
+
+  const meta = document.createElement('div');
+  meta.className = 'modal-video-meta';
+
+  const caption = document.createElement('span');
+  caption.className = 'modal-video-caption';
+
+  const watchLink = document.createElement('a');
+  watchLink.className = 'modal-video-link';
+  watchLink.target = '_blank';
+  watchLink.rel = 'noopener noreferrer';
+  watchLink.textContent = 'Watch on YouTube';
+
+  meta.append(caption, watchLink);
+  section.append(frameWrap, meta);
+
+  const setActiveVideo = (index: number): void => {
+    const video = videos[index];
+    iframe.title = video.title;
+    iframe.src = buildYouTubeEmbedUrl(video);
+    caption.textContent = video.duration
+      ? `${video.title} · ${video.duration}`
+      : video.title;
+    const safeVideoUrl = sanitizeHttpUrl(video.url);
+    if (safeVideoUrl) {
+      watchLink.href = safeVideoUrl;
+      watchLink.classList.remove('hidden');
+    } else {
+      watchLink.removeAttribute('href');
+      watchLink.classList.add('hidden');
+    }
   };
 
-  let activeTechnique: TechniqueDefinition = TECHNIQUES[0];
-  let activePose: ScenePoseData = clonePoseData(activeTechnique.defaultPose);
-  let animationTime = 0;
-  let lastFrameTime = performance.now();
+  setActiveVideo(0);
 
-  function applyAnimationFrame(timeSeconds: number, deltaSeconds: number): void {
-    if (activeTechnique.update) {
-      activeTechnique.update(
-        techniqueContext,
-        timeSeconds,
-        deltaSeconds,
-        activePose,
-      );
-    } else if (
-      activePose.animation &&
-      activePose.animation.keyframes.length > 1
-    ) {
-      evaluateSceneAnimation(techniqueContext, activePose, timeSeconds);
-    }
+  if (videos.length > 1) {
+    const list = document.createElement('div');
+    list.className = 'modal-video-list';
+
+    const buttons: HTMLButtonElement[] = [];
+    videos.forEach((video, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `modal-video-chip${idx === 0 ? ' is-active' : ''}`;
+      btn.textContent = video.duration
+        ? `${idx + 1}. ${video.title} (${video.duration})`
+        : `${idx + 1}. ${video.title}`;
+      btn.addEventListener('click', () => {
+        buttons.forEach((b, i) => b.classList.toggle('is-active', i === idx));
+        setActiveVideo(idx);
+      });
+      buttons.push(btn);
+      list.append(btn);
+    });
+
+    section.append(list);
   }
 
-  const editor = renderer
-    ? new SceneEditor({
-        scene,
-        renderer,
-        context: techniqueContext,
-        getActiveTechnique: () => activeTechnique,
-        getActivePose: () => activePose,
-        getAnimationTime: () => animationTime,
-        onPoseChanged: (pose) => {
-          activePose = pose;
-          syncScenePlayPauseButton();
-        },
-        onAnimationPausedChanged: (paused) => {
-          syncScenePlayPauseButton(paused);
-        },
-        onResetPose: () => {
-          activePose = clonePoseData(activeTechnique.defaultPose);
-          animationTime = 0;
-          activeTechnique.setup(techniqueContext);
-        },
-        onSeekAnimationTime: (timeSeconds) => {
-          animationTime = timeSeconds;
-        },
-        onPreviewAtTime: (timeSeconds) => {
-          animationTime = timeSeconds;
-          applyAnimationFrame(animationTime, 0);
-          redDummy.sync();
-          blueDummy.sync();
-        },
-      })
-    : null;
+  container.append(section);
+}
 
-  function hasSceneAnimation(): boolean {
-    if (activeTechnique.update) {
-      return true;
-    }
-    const keyframes = activePose.animation?.keyframes;
-    if (!keyframes || keyframes.length <= 1) {
-      return false;
-    }
-    return buildSceneTimeline(activePose).totalDuration > 0;
+async function openNodeModal(node: GraphNode): Promise<void> {
+  if (!node.url) return;
+
+  const wasHidden = nodeModalBackdropEl.classList.contains('hidden');
+  if (wasHidden && document.activeElement instanceof HTMLElement) {
+    lastFocusedBeforeModal = document.activeElement;
   }
 
-  function syncScenePlayPauseButton(
-    paused = editor?.getIsAnimationPaused() ?? false,
-  ): void {
-    const showButton = renderer !== null && hasSceneAnimation();
-    scenePlayPauseButton!.classList.toggle('hidden', !showButton);
-    scenePlayPauseButton!.textContent = paused ? '▶ Play' : '⏸ Pause';
-    scenePlayPauseButton!.title = paused
-      ? 'Play animation (Space)'
-      : 'Pause animation (Space)';
-    scenePlayPauseButton!.setAttribute(
-      'aria-label',
-      paused ? 'Play animation' : 'Pause animation',
-    );
-    scenePlayPauseButton!.setAttribute('aria-pressed', String(paused));
+  const safeUrl = sanitizeHttpUrl(node.url);
+  const requestId = ++modalRequestId;
+  nodeModalEl.className = `m3-modal pos-tone-${node.colorIndex}`;
+  nodeModalBadgeEl.textContent = node.categoryLabel
+    ? `${node.positionName} · ${node.categoryLabel}`
+    : node.positionName;
+  nodeModalTitleEl.textContent = node.qualifier
+    ? `${node.label} (${node.qualifier})`
+    : node.label;
+  if (safeUrl) {
+    nodeModalLinkEl.href = safeUrl;
+    nodeModalLinkEl.classList.remove('hidden');
+  } else {
+    nodeModalLinkEl.removeAttribute('href');
+    nodeModalLinkEl.classList.add('hidden');
+  }
+  nodeModalContentEl.innerHTML =
+    '<p class="article-muted">Loading description from bjjgraph.org…</p>';
+  nodeModalBackdropEl.classList.remove('hidden');
+  if (wasHidden) {
+    nodeModalCloseBtn.focus();
   }
 
-  function selectTechnique(technique: TechniqueDefinition, showScene: boolean): void {
-    activeTechnique = technique;
-    animationTime = 0;
+  try {
+    const entry = getEntryForUrl(node.url, siteIndex);
+    const article = await fetchBjjGraphArticle(entry);
+    if (requestId !== modalRequestId) return;
 
-    const savedPose = loadLocalPose(technique.id);
-    if (savedPose) {
-      if (!savedPose.animation && technique.defaultPose.animation) {
-        savedPose.animation = clonePoseData(technique.defaultPose.animation);
-        if (savedPose.animation.keyframes.length > 0) {
-          savedPose.animation.keyframes[0].red = clonePoseData(savedPose.red);
-          savedPose.animation.keyframes[0].blue = clonePoseData(savedPose.blue);
-        }
-      }
-      activePose = savedPose;
-      applyScenePose(techniqueContext, savedPose);
-    } else {
-      activePose = clonePoseData(technique.defaultPose);
-      activeTechnique.setup(techniqueContext);
-    }
+    const videos = extractVideos(article.rawMarkdown);
+    const paragraphs = extractHowItWorks(article.rawMarkdown);
+    nodeModalContentEl.innerHTML = '';
 
-    sceneTitle!.textContent = technique.name;
-    if (technique.bjjGraphUrl) {
-      sceneBjjGraphLink!.href = technique.bjjGraphUrl;
-      sceneBjjGraphLink!.classList.remove('hidden');
-    } else {
-      sceneBjjGraphLink!.removeAttribute('href');
-      sceneBjjGraphLink!.classList.add('hidden');
-    }
-    sceneSubtitle!.textContent = technique.subtitle;
+    renderModalVideos(nodeModalContentEl, videos);
 
-    if (showScene) {
-      startScreen!.classList.add('hidden');
-      sceneBar!.classList.remove('hidden');
-      if (renderer) {
-        hud!.classList.remove('hidden');
-      }
-    }
-
-    editor?.onTechniqueChanged();
-    syncScenePlayPauseButton();
-  }
-
-  function showStartScreen(): void {
-    startScreen!.classList.remove('hidden');
-    sceneBar!.classList.add('hidden');
-    hud!.classList.add('hidden');
-  }
-
-  function createTechniqueCard(technique: TechniqueDefinition): HTMLButtonElement {
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'technique-card';
-
-    const title = document.createElement('h3');
-    title.textContent = technique.name;
-
-    const subtitle = document.createElement('div');
-    subtitle.className = 'card-subtitle';
-    subtitle.textContent = technique.subtitle;
-
-    const description = document.createElement('p');
-    description.className = 'card-description';
-    description.textContent = technique.description;
-
-    card.append(title, subtitle, description);
-    card.addEventListener('click', () => selectTechnique(technique, true));
-    return card;
-  }
-
-  // Render start page sections and cards from modular technique registry
-  for (const section of TECHNIQUE_SECTIONS) {
-    const sectionTechniques = TECHNIQUES.filter(
-      (technique) => technique.category === section.category,
-    );
-
-    const sectionEl = document.createElement('section');
-    sectionEl.className = 'technique-section';
-
-    const heading = document.createElement('h2');
-    heading.className = 'technique-section-title';
-    heading.textContent = section.title;
-
-    sectionEl.appendChild(heading);
-
-    if (sectionTechniques.length === 0) {
-      const empty = document.createElement('p');
-      empty.className = 'technique-section-empty';
-      empty.textContent = 'No techniques yet.';
-      sectionEl.appendChild(empty);
-    } else {
-      const grid = document.createElement('div');
-      grid.className = 'technique-grid';
-
-      for (const technique of sectionTechniques) {
-        grid.appendChild(createTechniqueCard(technique));
-      }
-
-      sectionEl.appendChild(grid);
-    }
-
-    techniqueList!.appendChild(sectionEl);
-  }
-
-  backButton!.addEventListener('click', showStartScreen);
-
-  scenePlayPauseButton!.addEventListener('click', () => {
-    editor?.togglePlayPause();
-    syncScenePlayPauseButton();
-  });
-
-  window.addEventListener('keydown', (event) => {
-    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) {
-      return;
-    }
-    if (event.code !== 'Space' && event.key !== ' ') {
-      return;
-    }
-    // The editor handles Space itself while open.
-    if (editor?.getIsOpen()) {
-      return;
-    }
-    if (sceneBar!.classList.contains('hidden')) {
-      return;
-    }
-    // Let focused controls keep their native Space behavior (e.g. button
-    // activation) and don't hijack typing in form fields.
-    const target = event.target as HTMLElement | null;
-    const tagName = target?.tagName;
-    if (
-      tagName === 'BUTTON' ||
-      tagName === 'INPUT' ||
-      tagName === 'SELECT' ||
-      tagName === 'TEXTAREA' ||
-      tagName === 'A' ||
-      target?.isContentEditable
-    ) {
-      return;
-    }
-    if (!hasSceneAnimation()) {
-      return;
-    }
-    event.preventDefault();
-    editor?.togglePlayPause();
-    syncScenePlayPauseButton();
-  });
-
-  // Initialize default background scene
-  selectTechnique(TECHNIQUES[0], false);
-
-  // Optional ?editor=1 query param opens the hidden editor automatically
-  if (editor && new URLSearchParams(window.location.search).get('editor') === '1') {
-    editor.setOpen(true);
-  }
-
-  window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer?.setSize(window.innerWidth, window.innerHeight);
-  });
-
-  function animate(now: number): void {
-    if (!renderer) {
+    if (paragraphs.length === 0 && videos.length === 0) {
+      const msg = document.createElement('p');
+      msg.className = 'article-muted';
+      msg.textContent =
+        'No description available yet. Use the BJJ-Graph link above to view the full guide.';
+      nodeModalContentEl.append(msg);
       return;
     }
 
-    requestAnimationFrame(animate);
-
-    const deltaSeconds = (now - lastFrameTime) / 1000;
-    lastFrameTime = now;
-
-    if (!editor?.getIsAnimationPaused()) {
-      const clampedDelta = THREE.MathUtils.clamp(deltaSeconds, 0, 0.05);
-      animationTime += clampedDelta;
-      applyAnimationFrame(animationTime, clampedDelta);
-      editor?.onAnimationTick(animationTime);
+    for (const text of paragraphs) {
+      const p = document.createElement('p');
+      p.textContent = text;
+      nodeModalContentEl.append(p);
     }
-
-    redDummy.sync();
-    blueDummy.sync();
-
-    controls.update();
-    renderer.render(scene, camera);
-  }
-
-  if (renderer) {
-    requestAnimationFrame(animate);
+  } catch {
+    if (requestId !== modalRequestId) return;
+    nodeModalContentEl.innerHTML =
+      '<p class="article-muted">Could not load the description from bjjgraph.org right now. Use the BJJ-Graph link above to view it directly.</p>';
   }
 }
 
-void start();
+// Detail side sheet
+function renderRelationChips(
+  heading: string,
+  items: GraphNode[],
+): void {
+  sheetRelationsEl.classList.remove('hidden');
+  sheetRelationsEl.innerHTML = '';
+
+  const title = document.createElement('div');
+  title.className = 'section-heading m3-label-large';
+  title.textContent = heading;
+
+  const list = document.createElement('div');
+  list.className = 'relation-list';
+
+  for (const item of items) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `relation-chip pos-tone-${item.colorIndex}`;
+    const dot = document.createElement('span');
+    dot.className = 'chip-dot';
+    const text = document.createElement('span');
+    text.textContent =
+      item.kind === 'technique' && item.positionSlug !== undefined
+        ? `${item.label}${item.qualifier ? ` (${item.qualifier})` : ''} · ${item.positionName}`
+        : `${item.label} (${item.count})`;
+    btn.append(dot, text);
+    btn.addEventListener('click', () => {
+      if (!activePositions.has(item.positionSlug)) {
+        activePositions.add(item.positionSlug);
+        graphView.setActivePositions(activePositions);
+        renderPositionChips();
+      }
+      graphView.focusNode(item.id);
+    });
+    list.append(btn);
+  }
+
+  sheetRelationsEl.append(title, list);
+}
+
+async function renderDetailSheet(node: GraphNode | null): Promise<void> {
+  if (!node) {
+    articleRequestId += 1;
+    detailSheetEl.classList.add('hidden');
+    return;
+  }
+
+  detailSheetEl.className = `m3-side-sheet pos-tone-${node.colorIndex}`;
+  sheetKindBadgeEl.textContent =
+    node.kind === 'position'
+      ? 'Position Neighborhood'
+      : node.kind === 'category'
+        ? 'Category Sub-neighborhood'
+        : 'Technique Node';
+
+  sheetTitleEl.textContent = node.qualifier
+    ? `${node.label} (${node.qualifier})`
+    : node.label;
+
+  // Breadcrumbs
+  sheetBreadcrumbsEl.innerHTML = '';
+  const posNode = model.nodeById.get(`pos:${node.positionSlug}`);
+  if (posNode && node.kind !== 'position') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'breadcrumb-link';
+    btn.textContent = posNode.label;
+    btn.addEventListener('click', () => graphView.focusNode(posNode.id));
+    sheetBreadcrumbsEl.append(btn);
+  }
+  if (node.categoryKey && node.kind === 'technique') {
+    const catNode = model.nodeById.get(`cat:${node.positionSlug}:${node.categoryKey}`);
+    if (catNode) {
+      const sep = document.createElement('span');
+      sep.textContent = '›';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'breadcrumb-link';
+      btn.textContent = catNode.label;
+      btn.addEventListener('click', () => graphView.focusNode(catNode.id));
+      sheetBreadcrumbsEl.append(sep, btn);
+    }
+  }
+
+  // Relations
+  sheetRelationsEl.classList.add('hidden');
+  sheetRelationsEl.innerHTML = '';
+  if (node.kind === 'position') {
+    const categories = model.nodes.filter(
+      (n) => n.kind === 'category' && n.positionSlug === node.positionSlug,
+    );
+    if (categories.length > 0) {
+      renderRelationChips('Categories in this neighborhood', categories);
+    }
+  } else if (node.kind === 'category') {
+    const techs = model.nodes.filter(
+      (n) =>
+        n.kind === 'technique' &&
+        n.positionSlug === node.positionSlug &&
+        n.categoryKey === node.categoryKey,
+    );
+    if (techs.length > 0) {
+      renderRelationChips('Techniques in this category', techs);
+    }
+  } else {
+    const sharedIds = (model.sharedGroups.get(node.canonicalKey) ?? []).filter(
+      (id) => id !== node.id,
+    );
+    const sharedNodes = sharedIds
+      .map((id) => model.nodeById.get(id))
+      .filter((n): n is GraphNode => Boolean(n));
+    if (sharedNodes.length > 0) {
+      renderRelationChips('Also appears in', sharedNodes);
+    }
+  }
+
+  // Match to bjjgraph.org
+  const requestId = ++articleRequestId;
+  const matched = node.url
+    ? getEntryForUrl(node.url, siteIndex)
+    : matchGraphNodeToBjjGraph(node, siteIndex);
+  const targetUrl = sanitizeHttpUrl(
+    matched?.url ? matched.url : getBjjGraphSearchUrl(node),
+  );
+  if (targetUrl) {
+    sheetExternalLinkEl.href = targetUrl;
+    sheetExternalLinkEl.classList.remove('hidden');
+  } else {
+    sheetExternalLinkEl.removeAttribute('href');
+    sheetExternalLinkEl.classList.add('hidden');
+  }
+
+  if (!matched || !matched.markdown) {
+    sheetArticleContentEl.innerHTML = '';
+    const msg = document.createElement('p');
+    msg.className = 'article-muted';
+    msg.textContent =
+      siteIndex.length === 0
+        ? 'BJJ Graph index is still loading or unavailable. Use the button above to open bjjgraph.org.'
+        : 'No direct page match found in the BJJ Graph index for this entry. Use the button above to search bjjgraph.org.';
+    sheetArticleContentEl.append(msg);
+    return;
+  }
+
+  sheetArticleContentEl.innerHTML = '<p class="article-muted">Loading live guide from bjjgraph.org…</p>';
+  try {
+    const article = await fetchBjjGraphArticle(matched);
+    if (requestId !== articleRequestId) return;
+
+    sheetArticleContentEl.innerHTML = '';
+    if (article.summary) {
+      const p = document.createElement('p');
+      p.textContent = article.summary;
+      sheetArticleContentEl.append(p);
+    }
+
+    for (const sec of article.sections) {
+      const block = document.createElement('div');
+      block.className = 'article-block';
+      const h3 = document.createElement('h3');
+      h3.textContent = sec.heading;
+      block.append(h3);
+
+      for (const line of sec.body) {
+        const bp = document.createElement('p');
+        bp.textContent = line;
+        block.append(bp);
+      }
+
+      if (sec.bullets.length > 0) {
+        const ul = document.createElement('ul');
+        for (const bullet of sec.bullets.slice(0, 6)) {
+          const li = document.createElement('li');
+          li.textContent = bullet;
+          ul.append(li);
+        }
+        block.append(ul);
+      }
+
+      sheetArticleContentEl.append(block);
+    }
+  } catch {
+    if (requestId !== articleRequestId) return;
+    sheetArticleContentEl.innerHTML =
+      '<p class="article-muted">Could not fetch the live markdown guide right now. Use the button above to open it on bjjgraph.org.</p>';
+  }
+}
+
+// Load BJJ Graph public index
+loadSiteIndex()
+  .then((pages) => {
+    siteIndex = pages;
+    indexStatusEl.textContent = `${pages.length} pages linked`;
+    indexStatusEl.classList.add('is-online');
+  })
+  .catch(() => {
+    indexStatusEl.textContent = 'Offline link mode';
+    indexStatusEl.classList.add('is-offline');
+  });
