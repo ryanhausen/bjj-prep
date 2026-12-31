@@ -8,6 +8,7 @@ export interface GraphNode {
   kind: NodeKind;
   label: string;
   qualifier?: string;
+  url?: string;
   positionSlug: string;
   positionName: string;
   categoryKey?: string;
@@ -167,6 +168,7 @@ export function buildGraphModel(guide: BeltGuide = BELT_GUIDE): GraphModel {
           kind: 'technique',
           label: item.name,
           qualifier: item.qualifier,
+          url: item.url,
           positionSlug: pos.slug,
           positionName: pos.name,
           categoryKey: cat.key,

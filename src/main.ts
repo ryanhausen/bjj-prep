@@ -1,9 +1,13 @@
 import './style.css';
 import {
+  extractHowItWorks,
+  extractVideos,
   fetchBjjGraphArticle,
   getBjjGraphSearchUrl,
+  getEntryForUrl,
   loadSiteIndex,
   matchGraphNodeToBjjGraph,
+  type BjjGraphVideo,
   type SiteIndexEntry,
 } from './bjjGraphApi';
 import { buildGraphModel, type GraphNode } from './graphData';
@@ -45,6 +49,14 @@ const sheetExternalLinkEl = mustGet<HTMLAnchorElement>('sheet-external-link');
 const sheetRelationsEl = mustGet<HTMLElement>('sheet-relations');
 const sheetArticleContentEl = mustGet<HTMLElement>('sheet-article-content');
 
+const nodeModalBackdropEl = mustGet<HTMLElement>('node-modal-backdrop');
+const nodeModalEl = mustGet<HTMLElement>('node-modal');
+const nodeModalBadgeEl = mustGet<HTMLElement>('node-modal-badge');
+const nodeModalTitleEl = mustGet<HTMLElement>('node-modal-title');
+const nodeModalCloseBtn = mustGet<HTMLButtonElement>('node-modal-close');
+const nodeModalLinkEl = mustGet<HTMLAnchorElement>('node-modal-link');
+const nodeModalContentEl = mustGet<HTMLElement>('node-modal-content');
+
 guideTitleEl.textContent = model.title;
 
 let siteIndex: SiteIndexEntry[] = [];
@@ -52,6 +64,7 @@ let activePositions = new Set(model.positions.map((p) => p.slug));
 let showSharedEdges = true;
 let showLabels = true;
 let articleRequestId = 0;
+let modalRequestId = 0;
 
 // Theme initialization
 function applyTheme(theme: 'dark' | 'light'): void {
@@ -80,7 +93,14 @@ themeToggleBtn.addEventListener('click', () => {
 
 // Graph view
 const graphView = new GraphView(graphCanvasEl, model, {
-  onSelect: (node) => renderDetailSheet(node),
+  onSelect: (node) => {
+    renderDetailSheet(node);
+    if (node?.url) {
+      openNodeModal(node);
+    } else {
+      closeNodeModal();
+    }
+  },
 });
 
 const categoryCount = model.nodes.filter((n) => n.kind === 'category').length;
@@ -172,6 +192,12 @@ zoomInBtn.addEventListener('click', () => graphView.zoomBy(1.22));
 zoomOutBtn.addEventListener('click', () => graphView.zoomBy(0.82));
 fitViewBtn.addEventListener('click', () => graphView.fitToView(true));
 sheetCloseBtn.addEventListener('click', () => graphView.selectNode(null));
+nodeModalCloseBtn.addEventListener('click', () => closeNodeModal());
+nodeModalBackdropEl.addEventListener('click', (e) => {
+  if (e.target === nodeModalBackdropEl) {
+    closeNodeModal();
+  }
+});
 
 // Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
@@ -185,6 +211,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape') {
+    if (!nodeModalBackdropEl.classList.contains('hidden')) {
+      closeNodeModal();
+      return;
+    }
     if (document.activeElement === searchInput && searchInput.value) {
       searchInput.value = '';
       searchClearBtn.classList.add('hidden');
@@ -198,6 +228,142 @@ window.addEventListener('keydown', (e) => {
     graphView.fitToView(true);
   }
 });
+
+function closeNodeModal(): void {
+  modalRequestId += 1;
+  nodeModalContentEl.innerHTML = '';
+  nodeModalBackdropEl.classList.add('hidden');
+}
+
+function buildYouTubeEmbedUrl(video: BjjGraphVideo): string {
+  const params = new URLSearchParams({ rel: '0' });
+  if (video.startSeconds) {
+    params.set('start', String(video.startSeconds));
+  }
+  return `https://www.youtube-nocookie.com/embed/${video.youtubeId}?${params.toString()}`;
+}
+
+function renderModalVideos(
+  container: HTMLElement,
+  videos: BjjGraphVideo[],
+): void {
+  if (videos.length === 0) return;
+
+  const section = document.createElement('div');
+  section.className = 'modal-video-section';
+
+  const frameWrap = document.createElement('div');
+  frameWrap.className = 'modal-video-frame';
+
+  const iframe = document.createElement('iframe');
+  iframe.title = videos[0].title;
+  iframe.src = buildYouTubeEmbedUrl(videos[0]);
+  iframe.loading = 'lazy';
+  iframe.allow =
+    'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+  iframe.allowFullscreen = true;
+  frameWrap.append(iframe);
+
+  const meta = document.createElement('div');
+  meta.className = 'modal-video-meta';
+
+  const caption = document.createElement('span');
+  caption.className = 'modal-video-caption';
+
+  const watchLink = document.createElement('a');
+  watchLink.className = 'modal-video-link';
+  watchLink.target = '_blank';
+  watchLink.rel = 'noopener noreferrer';
+  watchLink.textContent = 'Watch on YouTube';
+
+  meta.append(caption, watchLink);
+  section.append(frameWrap, meta);
+
+  const setActiveVideo = (index: number): void => {
+    const video = videos[index];
+    iframe.title = video.title;
+    iframe.src = buildYouTubeEmbedUrl(video);
+    caption.textContent = video.duration
+      ? `${video.title} · ${video.duration}`
+      : video.title;
+    watchLink.href = video.url;
+  };
+
+  setActiveVideo(0);
+
+  if (videos.length > 1) {
+    const list = document.createElement('div');
+    list.className = 'modal-video-list';
+
+    const buttons: HTMLButtonElement[] = [];
+    videos.forEach((video, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `modal-video-chip${idx === 0 ? ' is-active' : ''}`;
+      btn.textContent = video.duration
+        ? `${idx + 1}. ${video.title} (${video.duration})`
+        : `${idx + 1}. ${video.title}`;
+      btn.addEventListener('click', () => {
+        buttons.forEach((b, i) => b.classList.toggle('is-active', i === idx));
+        setActiveVideo(idx);
+      });
+      buttons.push(btn);
+      list.append(btn);
+    });
+
+    section.append(list);
+  }
+
+  container.append(section);
+}
+
+async function openNodeModal(node: GraphNode): Promise<void> {
+  if (!node.url) return;
+
+  const requestId = ++modalRequestId;
+  nodeModalEl.className = `m3-modal pos-tone-${node.colorIndex}`;
+  nodeModalBadgeEl.textContent = node.categoryLabel
+    ? `${node.positionName} · ${node.categoryLabel}`
+    : node.positionName;
+  nodeModalTitleEl.textContent = node.qualifier
+    ? `${node.label} (${node.qualifier})`
+    : node.label;
+  nodeModalLinkEl.href = node.url;
+  nodeModalContentEl.innerHTML =
+    '<p class="article-muted">Loading description from bjjgraph.org…</p>';
+  nodeModalBackdropEl.classList.remove('hidden');
+
+  try {
+    const entry = getEntryForUrl(node.url, siteIndex);
+    const article = await fetchBjjGraphArticle(entry);
+    if (requestId !== modalRequestId) return;
+
+    const videos = extractVideos(article.rawMarkdown);
+    const paragraphs = extractHowItWorks(article.rawMarkdown);
+    nodeModalContentEl.innerHTML = '';
+
+    renderModalVideos(nodeModalContentEl, videos);
+
+    if (paragraphs.length === 0 && videos.length === 0) {
+      const msg = document.createElement('p');
+      msg.className = 'article-muted';
+      msg.textContent =
+        'No description available yet. Use the BJJ-Graph link above to view the full guide.';
+      nodeModalContentEl.append(msg);
+      return;
+    }
+
+    for (const text of paragraphs) {
+      const p = document.createElement('p');
+      p.textContent = text;
+      nodeModalContentEl.append(p);
+    }
+  } catch {
+    if (requestId !== modalRequestId) return;
+    nodeModalContentEl.innerHTML =
+      '<p class="article-muted">Could not load the description from bjjgraph.org right now. Use the BJJ-Graph link above to view it directly.</p>';
+  }
+}
 
 // Detail side sheet
 function renderRelationChips(

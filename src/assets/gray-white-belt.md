@@ -3,8 +3,11 @@ positions:
   - position: Back
     back_takes:
       - Chair Sit
+        url: https://bjjgraph.org/Transitions/Chair-Sit-to-Back/Attacker
       - Sprawl to Back
+        url: https://bjjgraph.org/Transitions/Sprawl/Attacker
       - Knee in the Middle
+        url: https://bjjgraph.org/Transitions/Knee-Slice-Pass/Attacker
     submissions:
       - Rear Naked Choke
       - Armbar

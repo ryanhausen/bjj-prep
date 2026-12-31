@@ -68,8 +68,11 @@ export class GraphView {
   private draggingNode: GraphNode | null = null;
   private dragStartWorldX = 0;
   private dragStartWorldY = 0;
+  private dragStartClientX = 0;
+  private dragStartClientY = 0;
   private dragNodeOriginX = 0;
   private dragNodeOriginY = 0;
+  private suppressNextSvgClick = false;
 
   constructor(
     container: HTMLElement,
@@ -465,19 +468,19 @@ export class GraphView {
         if (e.button !== 0) return;
         e.stopPropagation();
         this.pointerMoved = false;
+        this.suppressNextSvgClick = false;
         this.draggingNode = node;
         const world = this.screenToWorld(e.clientX, e.clientY);
         this.dragStartWorldX = world.x;
         this.dragStartWorldY = world.y;
+        this.dragStartClientX = e.clientX;
+        this.dragStartClientY = e.clientY;
         this.dragNodeOriginX = node.x;
         this.dragNodeOriginY = node.y;
         this.svg.setPointerCapture(e.pointerId);
       });
       g.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (!this.pointerMoved) {
-          this.selectNode(node.id);
-        }
       });
       g.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -693,7 +696,10 @@ export class GraphView {
         const world = this.screenToWorld(e.clientX, e.clientY);
         const dx = world.x - this.dragStartWorldX;
         const dy = world.y - this.dragStartWorldY;
-        if (Math.hypot(dx, dy) > 2) this.pointerMoved = true;
+        if (Math.hypot(e.clientX - this.dragStartClientX, e.clientY - this.dragStartClientY) > 4) {
+          this.pointerMoved = true;
+        }
+        if (!this.pointerMoved) return;
 
         if (this.draggingNode.kind === 'position') {
           const shiftX = this.dragNodeOriginX + dx - this.draggingNode.x;
@@ -719,7 +725,12 @@ export class GraphView {
 
     const endPointer = (e: PointerEvent) => {
       if (this.draggingNode) {
+        const clickedNode = this.draggingNode;
         this.draggingNode = null;
+        if (e.type === 'pointerup' && !this.pointerMoved) {
+          this.suppressNextSvgClick = true;
+          this.selectNode(clickedNode.id);
+        }
       }
       if (this.isPanning) {
         this.isPanning = false;
@@ -734,6 +745,10 @@ export class GraphView {
     this.svg.addEventListener('pointercancel', endPointer);
 
     this.svg.addEventListener('click', () => {
+      if (this.suppressNextSvgClick) {
+        this.suppressNextSvgClick = false;
+        return;
+      }
       if (!this.pointerMoved && this.selectedId) {
         this.selectNode(null);
       }

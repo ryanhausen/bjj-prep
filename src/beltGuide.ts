@@ -3,6 +3,7 @@ import rawGuide from './assets/gray-white-belt.md?raw';
 export interface GuideItem {
   name: string;
   qualifier?: string;
+  url?: string;
 }
 
 export interface GuideCategory {
@@ -97,6 +98,12 @@ function parseBeltGuide(source: string): BeltGuide {
     const objectItemPosition = rawLine.match(/^\s{8}position:\s*(.+)$/);
     if (objectItemPosition && currentItem) {
       currentItem.qualifier = objectItemPosition[1].trim();
+      continue;
+    }
+
+    const itemUrlMatch = rawLine.match(/^\s{8}url:\s*(.+)$/);
+    if (itemUrlMatch && currentItem) {
+      currentItem.url = itemUrlMatch[1].trim();
       continue;
     }
 

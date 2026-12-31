@@ -176,6 +176,48 @@
           </section>
         </div>
       </aside>
+
+      <div
+        id="node-modal-backdrop"
+        class="m3-modal-backdrop hidden"
+        role="presentation"
+      >
+        <div
+          id="node-modal"
+          class="m3-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="node-modal-title"
+        >
+          <div class="modal-header">
+            <div class="sheet-header-meta">
+              <span id="node-modal-badge" class="m3-badge"></span>
+              <button
+                id="node-modal-close"
+                type="button"
+                class="m3-icon-button"
+                aria-label="Close modal"
+              >
+                <span class="material-symbols-rounded">close</span>
+              </button>
+            </div>
+            <h2 id="node-modal-title" class="m3-headline-small"></h2>
+            <p class="modal-link-callout">
+              More information and a video at
+              <a
+                id="node-modal-link"
+                href="https://bjjgraph.org/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >BJJ-Graph</a>
+            </p>
+          </div>
+
+          <div class="modal-body">
+            <div id="node-modal-content" class="article-content"></div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

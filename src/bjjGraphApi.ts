@@ -11,6 +11,14 @@ interface SiteIndexResponse {
   pages?: SiteIndexEntry[];
 }
 
+export interface BjjGraphVideo {
+  title: string;
+  duration?: string;
+  url: string;
+  youtubeId: string;
+  startSeconds?: number;
+}
+
 export interface BjjGraphArticle {
   entry: SiteIndexEntry;
   summary: string;
@@ -230,6 +238,164 @@ function stripInlineMarkdown(text: string): string {
     .trim();
 }
 
+export function getEntryForUrl(
+  url: string,
+  pages: SiteIndexEntry[],
+): SiteIndexEntry {
+  const targetPath = getPathFromUrl(url).toLowerCase();
+  const matched = pages.find(
+    (p) => getPathFromUrl(p.url).toLowerCase() === targetPath,
+  );
+  if (matched) return matched;
+
+  const cleanPath = getPathFromUrl(url);
+  return {
+    title: '',
+    url,
+    markdown: `https://bjjgraph.org/markdown/${cleanPath}.md`,
+  };
+}
+
+function isAkaLine(cleaned: string): boolean {
+  return /^(also known as|aka)\s*:/i.test(cleaned);
+}
+
+function isMetadataLine(cleaned: string): boolean {
+  return (
+    /^(source|from position|other side|success rate)\s*:/i.test(cleaned) ||
+    /^play as attacker\b/i.test(cleaned)
+  );
+}
+
+function parseTimeParam(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  const match = trimmed.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
+  if (!match) return undefined;
+  const hours = match[1] ? Number(match[1]) : 0;
+  const minutes = match[2] ? Number(match[2]) : 0;
+  const seconds = match[3] ? Number(match[3]) : 0;
+  const total = hours * 3600 + minutes * 60 + seconds;
+  return total > 0 ? total : undefined;
+}
+
+function parseYouTubeUrl(
+  rawUrl: string,
+): { youtubeId: string; startSeconds?: number } | null {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    let youtubeId = '';
+
+    if (host === 'youtu.be') {
+      youtubeId = parsed.pathname.split('/').filter(Boolean)[0] ?? '';
+    } else if (host === 'youtube.com' || host === 'm.youtube.com') {
+      if (parsed.pathname === '/watch') {
+        youtubeId = parsed.searchParams.get('v') ?? '';
+      } else {
+        const parts = parsed.pathname.split('/').filter(Boolean);
+        if (parts[0] === 'embed' || parts[0] === 'shorts') {
+          youtubeId = parts[1] ?? '';
+        }
+      }
+    }
+
+    if (!/^[a-zA-Z0-9_-]{11}$/.test(youtubeId)) return null;
+    const startSeconds =
+      parseTimeParam(parsed.searchParams.get('t')) ??
+      parseTimeParam(parsed.searchParams.get('start'));
+
+    return startSeconds ? { youtubeId, startSeconds } : { youtubeId };
+  } catch {
+    return null;
+  }
+}
+
+export function extractVideos(rawMarkdown: string): BjjGraphVideo[] {
+  const lines = rawMarkdown.split(/\r?\n/);
+  const videos: BjjGraphVideo[] = [];
+  const seen = new Set<string>();
+  let inFilmStudy = false;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    if (line.startsWith('## ')) {
+      const heading = line.replace(/^##\s+/, '').trim().toLowerCase();
+      inFilmStudy = heading.includes('film study');
+      continue;
+    }
+
+    if (!inFilmStudy) continue;
+
+    const linkMatch = line.match(/\[[^\]]*\]\((?:<([^>]+)>|([^)\s]+))\)/);
+    if (!linkMatch) continue;
+
+    const url = (linkMatch[1] ?? linkMatch[2] ?? '').trim();
+    const yt = parseYouTubeUrl(url);
+    if (!yt) continue;
+
+    const key = `${yt.youtubeId}:${yt.startSeconds ?? 0}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const titleMatch = line.match(/^\*\*([^*]+)\*\*/);
+    const beforeLink = line.slice(0, linkMatch.index ?? 0);
+    const durationMatch = beforeLink.match(/\b(\d+:\d{2}(?::\d{2})?)\b/);
+
+    videos.push({
+      title: titleMatch ? titleMatch[1].trim() : 'Instructional video',
+      duration: durationMatch ? durationMatch[1] : undefined,
+      url,
+      youtubeId: yt.youtubeId,
+      startSeconds: yt.startSeconds,
+    });
+  }
+
+  return videos;
+}
+
+export function extractHowItWorks(rawMarkdown: string): string[] {
+  const lines = rawMarkdown.split(/\r?\n/);
+  const introParagraphs: string[] = [];
+  const howItWorksParagraphs: string[] = [];
+  let inHeadingSection = false;
+  let inHowItWorksSection = false;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith('# ')) continue;
+
+    if (line.startsWith('## ')) {
+      const heading = line.replace(/^##\s+/, '').trim().toLowerCase();
+      inHeadingSection = true;
+      inHowItWorksSection = heading.includes('how it works');
+      continue;
+    }
+
+    if (line.startsWith('|') || line.startsWith('- ') || line.startsWith('* ')) {
+      if (line.startsWith('*Also known as:')) continue;
+      if (!inHowItWorksSection) continue;
+    }
+
+    const cleaned = stripInlineMarkdown(line);
+    if (!cleaned || isAkaLine(cleaned) || isMetadataLine(cleaned)) continue;
+
+    if (inHowItWorksSection) {
+      howItWorksParagraphs.push(cleaned);
+    } else if (!inHeadingSection) {
+      introParagraphs.push(cleaned);
+    }
+  }
+
+  return howItWorksParagraphs.length > 0
+    ? howItWorksParagraphs
+    : introParagraphs;
+}
+
 export function parseArticleMarkdown(
   entry: SiteIndexEntry,
   rawMarkdown: string,
@@ -262,7 +428,7 @@ export function parseArticleMarkdown(
     }
 
     const cleaned = stripInlineMarkdown(line);
-    if (!cleaned || cleaned.startsWith('Also known as:')) continue;
+    if (!cleaned || isAkaLine(cleaned)) continue;
     if (!current) {
       if (introLines.length < 2) introLines.push(cleaned);
     } else if (current.body.length < 3) {
