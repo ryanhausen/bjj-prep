@@ -1,4 +1,4 @@
-import rawGuide from './assets/gray-white-belt.md?raw';
+import rawGuide from './assets/gray-white-belt.yaml?raw';
 
 export interface GuideItem {
   name: string;
